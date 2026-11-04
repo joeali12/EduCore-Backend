@@ -1,0 +1,46 @@
+namespace EduCore.Contracts.Auth;
+
+public sealed record LoginRequest(string Email, string Password, Guid? TenantId = null);
+
+public sealed record LoginResponse(
+    string SessionToken,
+    DateTimeOffset ExpiresAt,
+    SessionResponse Session);
+
+public sealed record SessionResponse(
+    Guid UserId,
+    string Email,
+    string FullName,
+    Guid? ActiveTenantId,
+    string? ActiveTenantName,
+    string Role,
+    IReadOnlyList<string> Permissions,
+    IReadOnlyList<TenantChoice> AvailableTenants,
+    bool IsPlatformOperator);
+
+public sealed record TenantChoice(Guid Id, string Name, string Role);
+
+public sealed record SwitchTenantRequest(Guid TenantId);
+
+public sealed record ForgotPasswordRequest(string Email);
+
+public sealed record ResetPasswordRequest(string Token, string NewPassword);
+
+public sealed record AcceptInvitationRequest(string Token, string FullName, string Password);
+
+public sealed record CreateInvitationRequest(string Email, string? FullName, string Role, IReadOnlyList<string>? Permissions);
+
+public sealed record InvitationResponse(Guid InvitationId, string Email, DateTimeOffset ExpiresAt, string? DevelopmentToken);
+
+public sealed record MembershipResponse(
+    Guid Id,
+    Guid UserId,
+    string Email,
+    string FullName,
+    string Role,
+    string Status,
+    int PermissionsVersion,
+    IReadOnlyList<string> Permissions,
+    DateTimeOffset? AcceptedAt);
+
+public sealed record UpdateMembershipRequest(string? Role, IReadOnlyList<string>? Permissions, string? Status);

@@ -1,0 +1,123 @@
+# Local development stack only. All credentials here are disposable local
+# values; never copy them to a shared or production environment.
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: educore-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: educore_superuser_local_only
+      POSTGRES_DB: postgres
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - educore-postgres-data:/var/lib/postgresql/data
+      - ./db/local-init.sql:/docker-entrypoint-initdb.d/01-local-init.sql:ro,Z
+      - ./db:/db:ro,Z
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  s3mock:
+    image: motoserver/moto:5.2.5
+    container_name: educore-s3mock
+    environment:
+      MOTO_ALLOW_NONEXISTENT_REGION: "true"
+    ports:
+      - "127.0.0.1:9000:5000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/', timeout=2)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  createbucket:
+    image: amazon/aws-cli:2.27.14
+    depends_on:
+      s3mock:
+        condition: service_healthy
+    environment:
+      AWS_ACCESS_KEY_ID: educore_local_only
+      AWS_SECRET_ACCESS_KEY: educore_s3mock_local_only
+      AWS_DEFAULT_REGION: me-central-1
+    entrypoint: ["/bin/sh", "-lc"]
+    command: ["aws --endpoint-url http://s3mock:5000 --region me-central-1 s3api create-bucket --bucket educore-private --create-bucket-configuration LocationConstraint=me-central-1 || aws --endpoint-url http://s3mock:5000 s3api head-bucket --bucket educore-private; echo 'Local private bucket ready.'"]
+    restart: "no"
+
+  # Run once for a new local database. This is separate from API startup so the
+  # application runtime role can never apply schema changes.
+  migrate:
+    image: mcr.microsoft.com/dotnet/sdk:10.0.403
+    profiles: ["setup"]
+    working_dir: /src
+    volumes:
+      - .:/src:Z
+    environment:
+      EDUCORE_DESIGN_CONNECTION: Host=postgres;Port=5432;Database=educore;Username=educore_migrator;Password=educore_migrator_local_only
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["sh", "-lc", "dotnet tool restore && dotnet restore EduCore.slnx && dotnet ef database update --project src/EduCore.Infrastructure --startup-project src/EduCore.Api"]
+    restart: "no"
+
+  configure-db:
+    image: postgres:17-alpine
+    profiles: ["setup"]
+    environment:
+      PGPASSWORD: educore_migrator_local_only
+    volumes:
+      - ./db:/db:ro,Z
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    entrypoint: ["/bin/sh", "-lc"]
+    command: ["psql -h postgres -U educore_migrator -d educore -v ON_ERROR_STOP=1 -f /db/roles.sql && psql -h postgres -U educore_migrator -d educore -v ON_ERROR_STOP=1 -f /db/rls.sql"]
+    restart: "no"
+
+  api:
+    build:
+      context: .
+      dockerfile: src/EduCore.Api/Dockerfile
+    container_name: educore-api
+    environment: &app-environment
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      Platform__ConnectionString: Host=postgres;Port=5432;Database=educore;Username=educore_app;Password=educore_app_local_only
+      Platform__PublicApiBaseUrl: http://localhost:8082
+      Auth__PublicWebBaseUrl: http://localhost:5173
+      Cors__AllowedOrigins__0: http://localhost:5173
+      Cors__AllowedOrigins__1: http://127.0.0.1:5173
+      Providers__Mode: Sandbox
+      Providers__S3__Bucket: educore-private
+      Providers__S3__ServiceUrl: http://s3mock:5000
+      Providers__S3__ForcePathStyle: "true"
+      Providers__S3__AccessKeyId: educore_local_only
+      Providers__S3__SecretAccessKey: educore_s3mock_local_only
+    ports:
+      - "127.0.0.1:8082:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      createbucket:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: workers/EduCore.Worker/Dockerfile
+    container_name: educore-worker
+    environment: *app-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+      createbucket:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  educore-postgres-data:

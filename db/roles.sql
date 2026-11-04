@@ -1,0 +1,103 @@
+-- EduCore runtime grants.
+--
+-- Run after the EF Core migrations (which create the schemas and tables) and
+-- before the API or worker starts. Run as the schema owner (educore_migrator)
+-- or a superuser:
+--
+--   psql "$EDUCORE_MIGRATION_CONNECTION" -f db/roles.sql
+--
+-- The runtime role receives DML privileges only. It does not own tables, cannot
+-- bypass RLS and cannot change schema objects.
+
+\set ON_ERROR_STOP on
+
+BEGIN;
+
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+
+GRANT USAGE ON SCHEMA
+    identity,
+    tenancy,
+    academic,
+    attendance,
+    exams,
+    finance,
+    subscriptions,
+    notifications,
+    learning,
+    platform
+TO educore_app;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA
+    identity,
+    tenancy,
+    academic,
+    attendance,
+    exams,
+    finance,
+    subscriptions,
+    notifications,
+    learning,
+    platform
+TO educore_app;
+
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA
+    identity,
+    tenancy,
+    academic,
+    attendance,
+    exams,
+    finance,
+    subscriptions,
+    notifications,
+    learning,
+    platform
+TO educore_app;
+
+ALTER DEFAULT PRIVILEGES FOR ROLE educore_migrator IN SCHEMA identity
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO educore_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE educore_migrator IN SCHEMA tenancy
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO educore_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE educore_migrator IN SCHEMA academic
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO educore_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE educore_migrator IN SCHEMA attendance
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO educore_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE educore_migrator IN SCHEMA exams
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO educore_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE educore_migrator IN SCHEMA finance
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO educore_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE educore_migrator IN SCHEMA subscriptions
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO educore_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE educore_migrator IN SCHEMA notifications
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO educore_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE educore_migrator IN SCHEMA learning
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO educore_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE educore_migrator IN SCHEMA platform
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO educore_app;
+
+-- Financial rows are append-only from the runtime role. Corrections are
+-- reversals, never deletes or in-place rewrites of approved records. The
+-- application does not expose financial deletion, and the database rejects it
+-- even if a future bug tries.
+REVOKE DELETE ON
+    finance.invoices,
+    finance.invoice_lines,
+    finance.payments,
+    finance.payment_allocations,
+    finance.reversals,
+    finance.reversal_allocations,
+    finance.payment_attempts,
+    finance.reconciliation_records,
+    finance.receipts,
+    finance.expenses,
+    subscriptions.invoices
+FROM educore_app;
+
+REVOKE UPDATE, DELETE ON finance.reversals FROM educore_app;
+REVOKE UPDATE, DELETE ON finance.reversal_allocations FROM educore_app;
+
+-- Audit rows are append-only. Retention cleanup may delete expired rows, but
+-- the runtime role must not rewrite history.
+REVOKE UPDATE ON platform.audit_logs FROM educore_app;
+
+COMMIT;

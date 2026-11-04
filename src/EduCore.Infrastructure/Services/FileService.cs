@@ -1,0 +1,201 @@
+using EduCore.Application.Abstractions;
+using EduCore.Application.Abstractions.Providers;
+using EduCore.Application.Abstractions.Services;
+using EduCore.Application.Common;
+using EduCore.Contracts.Common;
+using EduCore.Contracts.Learning;
+using EduCore.Domain.Common;
+using EduCore.Domain.Learning;
+using EduCore.Domain.Platform;
+using EduCore.Infrastructure.Options;
+using FileOptions = EduCore.Infrastructure.Options.FileOptions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+
+namespace EduCore.Infrastructure.Services;
+
+public sealed class FileService(
+    Persistence.EduCoreDbContext db,
+    ITenantContextAccessor tenantContext,
+    IAuditWriter audit,
+    IUnitOfWork unitOfWork,
+    IObjectStorage storage,
+    IOptions<FileOptions> options,
+    IOptions<ProviderOptions> providerOptions,
+    ISubscriptionService subscriptions,
+    IClock clock) : IFileService
+{
+    public async Task<FileUploadTicketResponse> CreateUploadAsync(CreateFileUploadRequest request, CancellationToken cancellationToken)
+    {
+        await subscriptions.EnsureNewPaidOperationAllowedAsync(cancellationToken);
+        if (!storage.IsConfigured)
+        {
+            throw new ProviderNotConfiguredException(storage.Name);
+        }
+
+        var fileName = Path.GetFileName(request.FileName);
+        if (string.IsNullOrWhiteSpace(fileName) || fileName.Length > 300)
+        {
+            throw new DomainException("INVALID_FILE_NAME", "A valid file name is required.");
+        }
+        if (request.SizeBytes <= 0 || request.SizeBytes > options.Value.MaxUploadBytes)
+        {
+            throw new DomainException("INVALID_FILE_SIZE", $"File size must be between 1 and {options.Value.MaxUploadBytes} bytes.");
+        }
+        var contentType = request.ContentType.Trim().ToLowerInvariant();
+        if (!options.Value.AllowedContentTypes.Contains(contentType, StringComparer.OrdinalIgnoreCase))
+        {
+            throw new DomainException("UNSUPPORTED_FILE_TYPE", "That content type is not allowed.");
+        }
+        var contentIsVideo = contentType.StartsWith("video/", StringComparison.OrdinalIgnoreCase);
+        if (request.IsVideo != contentIsVideo)
+        {
+            throw new DomainException("FILE_KIND_MISMATCH", "The video flag must match the uploaded content type.");
+        }
+        if (contentIsVideo && request.GroupId is null)
+        {
+            throw new DomainException("VIDEO_GROUP_REQUIRED", "A group is required for a video asset.");
+        }
+        if (request.GroupId is { } groupId && !await db.Groups.AnyAsync(x => x.Id == groupId, cancellationToken))
+        {
+            throw new DomainException("GROUP_NOT_FOUND", "Group not found.");
+        }
+
+        var tenantId = TenantScope.RequireTenant(tenantContext);
+        var userId = TenantScope.RequireUser(tenantContext);
+        var id = Guid.NewGuid();
+        var safeName = string.Concat(fileName.Select(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_' ? c : '_'));
+        var objectKey = $"tenants/{tenantId:N}/files/{id:N}/{safeName}";
+        var now = clock.UtcNow;
+
+        await using var transaction = await unitOfWork.BeginAsync(cancellationToken);
+        try
+        {
+            var file = new FileObject
+            {
+                Id = id,
+                TenantId = tenantId,
+                Bucket = providerOptions.Value.S3.Bucket,
+                ObjectKey = objectKey,
+                FileName = fileName,
+                ContentType = contentType,
+                SizeBytes = request.SizeBytes,
+                Status = FileStatus.Pending,
+                CreatedByUserId = userId,
+                CreatedAt = now,
+                UpdatedAt = now
+            };
+            db.FileObjects.Add(file);
+
+            if (contentIsVideo)
+            {
+                db.VideoAssets.Add(new VideoAsset
+                {
+                    TenantId = tenantId,
+                    FileObjectId = file.Id,
+                    GroupId = request.GroupId,
+                    Title = Path.GetFileNameWithoutExtension(fileName),
+                    Status = VideoStatus.Pending,
+                    CreatedByUserId = userId,
+                    CreatedAt = now,
+                    UpdatedAt = now
+                });
+            }
+
+            var ticket = await storage.CreateUploadUrlAsync(objectKey, contentType,
+                TimeSpan.FromMinutes(providerOptions.Value.S3.UploadUrlMinutes), cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
+            await audit.WriteAsync(tenantId, userId, AuditActorType.User, "file.upload_ticket.created", "FileObject", file.Id,
+                null, new { file.FileName, file.SizeBytes, file.ContentType }, null, null, cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return new FileUploadTicketResponse(file.Id, ticket.Url, ticket.ExpiresAt, ticket.ObjectKey);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
+        }
+    }
+
+    public async Task<FileObjectResponse> CompleteUploadAsync(Guid fileId, CancellationToken cancellationToken)
+    {
+        var file = await db.FileObjects.SingleOrDefaultAsync(x => x.Id == fileId, cancellationToken)
+            ?? throw new DomainException("FILE_NOT_FOUND", "File not found.");
+        EnsureFileActorAllowed(file, requireCreator: true);
+        if (file.Status == FileStatus.Uploaded)
+        {
+            return ToResponse(file);
+        }
+        if (file.Status != FileStatus.Pending)
+        {
+            throw new DomainException("FILE_NOT_PENDING", "This file is not awaiting upload.");
+        }
+
+        var metadata = await storage.GetMetadataAsync(file.ObjectKey, cancellationToken)
+            ?? throw new DomainException("FILE_NOT_UPLOADED", "The object was not found in storage. Upload it before completing.");
+        if (metadata.SizeBytes <= 0)
+        {
+            throw new DomainException("FILE_EMPTY", "The uploaded object is empty.");
+        }
+        if (metadata.SizeBytes > options.Value.MaxUploadBytes)
+        {
+            throw new DomainException("FILE_TOO_LARGE", $"The uploaded object exceeds the {options.Value.MaxUploadBytes}-byte limit.");
+        }
+        if (!string.Equals(metadata.ContentType?.Trim(), file.ContentType, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new DomainException("FILE_CONTENT_TYPE_MISMATCH", "The uploaded object's content type does not match its upload ticket.");
+        }
+
+        file.SizeBytes = metadata.SizeBytes;
+        file.Checksum = metadata.ETag;
+        file.Status = FileStatus.Uploaded;
+        var video = await db.VideoAssets.SingleOrDefaultAsync(x => x.FileObjectId == file.Id, cancellationToken);
+        if (video is not null)
+        {
+            video.Status = VideoStatus.Ready;
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        await audit.WriteAsync(file.TenantId, tenantContext.UserId, AuditActorType.User, "file.uploaded", "FileObject", file.Id,
+            null, new { file.SizeBytes, file.Checksum }, null, null, cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        return ToResponse(file);
+    }
+
+    public async Task<FileDownloadTicketResponse> CreateDownloadAsync(Guid fileId, CancellationToken cancellationToken)
+    {
+        var file = await db.FileObjects.AsNoTracking().SingleOrDefaultAsync(x => x.Id == fileId, cancellationToken)
+            ?? throw new DomainException("FILE_NOT_FOUND", "File not found.");
+        EnsureFileActorAllowed(file, requireCreator: false);
+        if (file.Status != FileStatus.Uploaded)
+        {
+            throw new DomainException("FILE_NOT_AVAILABLE", "This file has not been uploaded.");
+        }
+
+        var url = await storage.CreateDownloadUrlAsync(file.ObjectKey,
+            TimeSpan.FromMinutes(providerOptions.Value.S3.DownloadUrlMinutes), cancellationToken);
+        return new FileDownloadTicketResponse(url, clock.UtcNow.AddMinutes(providerOptions.Value.S3.DownloadUrlMinutes));
+    }
+
+    private void EnsureFileActorAllowed(FileObject file, bool requireCreator)
+    {
+        var userId = TenantScope.RequireUser(tenantContext);
+        // Owners receive UsersManage by default; secretaries do not. Until the
+        // owner decides on a broader group ACL, non-owners may only touch their
+        // own uploads.
+        var isOwnerCapability = tenantContext.Permissions.Contains(PermissionNames.UsersManage);
+        if (file.CreatedByUserId == userId || isOwnerCapability)
+        {
+            return;
+        }
+
+        throw new DomainException("FILE_ACCESS_DENIED",
+            requireCreator
+                ? "Only the uploader or the tenant owner may complete this upload."
+                : "Only the uploader or the tenant owner may download this file.");
+    }
+
+    private static FileObjectResponse ToResponse(FileObject file) =>
+        new(file.Id, file.FileName, file.ContentType, file.SizeBytes, file.Status.ToString());
+}

@@ -1,0 +1,43 @@
+# Build output
+bin/
+obj/
+artifacts/
+TestResults/
+
+# IDE
+.vs/
+.vscode/
+*.user
+*.suo
+*.swp
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+appsettings.Local.json
+**/appsettings.Development.json
+*.pfx
+*.pem
+*.key
+
+# Local agent and tool state (keep local; do not share with the team)
+/.agents/
+/.aws/
+/.codex/
+/.cursor/
+/.gstack/
+/.config/*
+!/.config/dotnet-tools.json
+/linkedin-agent-skill/
+
+# Local data
+pgdata/
+minio-data/
+*.db
+*.db-shm
+*.db-wal
+
+# OS
+.DS_Store
+Thumbs.db

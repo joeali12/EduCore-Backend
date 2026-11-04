@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EduCore local frontend test</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header>
+    <h1>EduCore local frontend test</h1>
+    <p class="muted">Developer harness only. Synthetic <code>.test</code> data. Payments marked TEST ONLY never call live Paymob.</p>
+    <div class="banner">
+      Do not enter real student or guardian data. Use reserved emails such as
+      <code>teacher@educore.test</code>. Fake/sandbox payments are for local verification only.
+    </div>
+    <div class="toolbar card">
+      <label>
+        API base URL
+        <input id="apiBase" type="url" value="http://localhost:8082" />
+      </label>
+      <label>
+        Session
+        <div id="sessionPill" class="session-pill">Not signed in</div>
+      </label>
+      <div class="row">
+        <button type="button" id="saveApiBase" class="secondary">Save API URL</button>
+        <button type="button" id="refreshSession" class="secondary">Refresh session</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="stack">
+    <section class="card grid grid-2" id="authSection">
+      <div class="stack">
+        <h2>1. Sign in</h2>
+        <label>Email <input id="loginEmail" type="email" value="teacher@educore.test" autocomplete="username" /></label>
+        <label>Password <input id="loginPassword" type="password" value="" autocomplete="current-password" /></label>
+        <label>Tenant id (optional) <input id="loginTenantId" type="text" placeholder="GUID if multi-tenant" /></label>
+        <div class="row">
+          <button type="button" id="loginBtn">Sign in</button>
+          <button type="button" id="logoutBtn" class="secondary">Sign out</button>
+        </div>
+      </div>
+      <div class="stack">
+        <h2>Select tenant</h2>
+        <label>
+          Available tenants
+          <select id="tenantSelect"><option value="">— sign in first —</option></select>
+        </label>
+        <button type="button" id="switchTenantBtn" class="secondary">Switch tenant</button>
+        <p class="muted">Tenant-scoped routes require an active tenant after login.</p>
+      </div>
+    </section>
+
+    <section class="card grid grid-2">
+      <div class="stack">
+        <h2>2. Group + students</h2>
+        <label>Group name <input id="groupName" value="Synthetic Group" /></label>
+        <label>Subject <input id="groupSubject" value="Math" /></label>
+        <label>Monthly fee <input id="groupFee" type="number" step="0.01" value="200" /></label>
+        <label>Academic year <input id="groupYear" value="2026-2027" /></label>
+        <button type="button" id="createGroupBtn">Create group</button>
+        <label>
+          Existing groups
+          <select id="groupSelect"><option value="">— load after sign-in —</option></select>
+        </label>
+        <button type="button" id="loadGroupsBtn" class="secondary">Refresh groups</button>
+      </div>
+      <div class="stack">
+        <h2>Student (synthetic)</h2>
+        <label>Full name <input id="studentName" value="Synthetic Student" /></label>
+        <label>Guardian name <input id="guardianName" value="Synthetic Guardian" /></label>
+        <label>Guardian phone <input id="guardianPhone" value="+201000000000" /></label>
+        <label>Guardian email <input id="guardianEmail" type="email" value="guardian@educore.test" /></label>
+        <div class="row">
+          <button type="button" id="createStudentBtn">Create student</button>
+          <button type="button" id="enrollBtn" class="secondary">Enroll in selected group</button>
+        </div>
+        <label>
+          Students
+          <select id="studentSelect"><option value="">— load after sign-in —</option></select>
+        </label>
+        <button type="button" id="loadStudentsBtn" class="secondary">Refresh students</button>
+      </div>
+    </section>
+
+    <section class="card grid grid-2">
+      <div class="stack">
+        <h2>3. Attendance</h2>
+        <label>Session title <input id="sessionTitle" value="Lesson 1" /></label>
+        <button type="button" id="createSessionBtn">Create class session</button>
+        <label>
+          Sessions for group
+          <select id="sessionSelect"><option value="">— create or refresh —</option></select>
+        </label>
+        <button type="button" id="loadSessionsBtn" class="secondary">Refresh sessions</button>
+        <button type="button" id="markPresentBtn">Mark selected student Present</button>
+      </div>
+      <div class="stack">
+        <h2>4. Exam + QR print</h2>
+        <label>Exam title <input id="examTitle" value="Synthetic Exam" /></label>
+        <label>Instructions <input id="examInstructions" value="Answer all" /></label>
+        <label>Question <input id="examQuestion" value="What is 2+2?" /></label>
+        <label>Marks <input id="examMarks" type="number" step="0.01" value="5" /></label>
+        <label>Answer key <input id="examAnswer" value="4" /></label>
+        <div class="row">
+          <button type="button" id="createExamBtn">Create exam</button>
+          <button type="button" id="approveExamBtn" class="secondary">Approve</button>
+          <button type="button" id="gradeExamBtn" class="secondary">Grade (full marks)</button>
+        </div>
+        <div class="row">
+          <button type="button" id="printExamBtn">Generate print QR</button>
+          <button type="button" id="resolvePrintBtn" class="secondary">Resolve last QR token</button>
+        </div>
+        <label>
+          Exams
+          <select id="examSelect"><option value="">— create or refresh —</option></select>
+        </label>
+        <button type="button" id="loadExamsBtn" class="secondary">Refresh exams</button>
+        <p id="printResult" class="muted"></p>
+      </div>
+    </section>
+
+    <section class="card grid grid-2">
+      <div class="stack">
+        <h2>5. Invoice + payments (TEST ONLY)</h2>
+        <button type="button" id="createInvoiceBtn">Create invoice for selected student/group</button>
+        <label>
+          Invoices
+          <select id="invoiceSelect"><option value="">— create or refresh —</option></select>
+        </label>
+        <button type="button" id="loadInvoicesBtn" class="secondary">Refresh invoices</button>
+        <div class="row">
+          <button type="button" id="cashPayBtn">Cash payment (TEST ONLY)</button>
+          <button type="button" id="onlinePayBtn" class="secondary">Online FakePayment checkout (TEST ONLY)</button>
+        </div>
+        <button type="button" id="fakeWebhookBtn">Complete via FakePayment webhook (TEST ONLY)</button>
+        <p id="paymentResult" class="muted"></p>
+        <p class="banner">FakePayment posts to <code>/api/v1/payment-webhooks/FakePayment</code> with signature <code>fake</code>. It never contacts Paymob.</p>
+      </div>
+      <div class="stack">
+        <h2>6. Dashboard / reports</h2>
+        <div class="row">
+          <button type="button" id="dashboardBtn">Load dashboard</button>
+          <button type="button" id="paymentsReportBtn" class="secondary">Payment report</button>
+          <button type="button" id="listPaymentsBtn" class="secondary">List payments</button>
+        </div>
+        <pre id="reportOut" class="log">No report loaded yet.</pre>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Activity log</h2>
+      <pre id="log" class="log"></pre>
+    </section>
+  </main>
+
+  <footer>
+    Local-only harness under <code>frontend-test/</code>. Not for production deployment.
+  </footer>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
