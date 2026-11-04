@@ -23,8 +23,81 @@ byte-for-byte; the implementation decisions and owner approvals are recorded in
 - Academic-year retention for ordinary academic data, audited platform legal
   holds, dry-run reporting, and queued private object deletion that coordinates
   with active holds.
-- Dockerfiles, local PostgreSQL/MinIO compose, build-only GitHub Actions, and
+- Dockerfiles, local PostgreSQL/Moto S3-mock compose, build-only GitHub Actions, and
   operations runbooks.
+
+## Database team: start here
+
+EduCore uses PostgreSQL 17. Before changing or applying a schema, review the
+draft data dictionary and the approved database decisions:
+
+- Schema and table intent: [`docs/data-dictionary-draft.md`](docs/data-dictionary-draft.md)
+- Provisioning, roles, and RLS verification: [`docs/operations/database-provisioning.md`](docs/operations/database-provisioning.md)
+- EF model and migrations: `src/EduCore.Infrastructure/Persistence/`
+- Runtime grants: [`db/roles.sql`](db/roles.sql)
+- Forced row-level security policies: [`db/rls.sql`](db/rls.sql)
+- Cluster bootstrap: `db/00-bootstrap.sql`; local-only bootstrap: `db/local-init.sql`
+- Relevant decisions: ADR-002, ADR-004, ADR-006, ADR-007, and ADR-011 in [`docs/decisions/`](docs/decisions/)
+
+### Start an isolated local database
+
+Prerequisites: Docker Compose v2 and the .NET 10.0.403 SDK. From the repository
+root, start PostgreSQL, apply EF migrations as `educore_migrator`, then apply
+runtime grants and RLS policies:
+
+```bash
+docker compose up -d postgres
+docker compose --profile setup run --rm migrate
+docker compose --profile setup run --rm --no-deps configure-db
+```
+
+The local database is available to database clients at `127.0.0.1:5434`,
+database `educore`. Use `educore_migrator` only for schema changes and
+`educore_app` for runtime access. Local-only credentials are in `docker-compose.yml`;
+never reuse them in a shared or production environment.
+
+To start the API and worker after setup:
+
+```bash
+docker compose up --build -d
+curl --fail http://localhost:8082/health/ready
+```
+
+`docker compose down` stops services and retains the database volume. Avoid
+`docker compose down --volumes` unless you intentionally want to erase the local
+database. See [`docs/operations/local-docker.md`](docs/operations/local-docker.md)
+for the full stack and frontend test harness.
+
+### Schema-change workflow
+
+1. Review the data dictionary and relevant ADRs. The dictionary is a draft; do
+   not apply migrations to a persistent/shared database until the required owner
+   and legal/accounting reviews are recorded.
+2. Update the EF model and add a migration under
+   `src/EduCore.Infrastructure/Persistence/Migrations/` using the pinned local
+   `dotnet-ef` tool:
+   ```bash
+   dotnet tool restore
+   # Replace AddFeatureName with a descriptive migration name.
+   dotnet ef migrations add AddFeatureName \
+     --project src/EduCore.Infrastructure \
+     --startup-project src/EduCore.Api \
+     --output-dir Persistence/Migrations
+   ```
+   Review generated migration code and SQL before requesting review.
+3. Update `db/roles.sql` and `db/rls.sql` when table or permission changes need
+   new grants or policies. Tenant-owned data must keep tenant keys and forced
+   RLS.
+4. Run `dotnet test EduCore.slnx -c Release`. By default, tests use an isolated
+   disposable Testcontainers PostgreSQL database.
+
+**Test database safety:** never set `EDUCORE_TEST_PG_ADMIN` to the local Compose
+database or any shared database. The test fixture applies migrations and
+truncates application tables in the database named by that connection string.
+
+The local demo teacher account is not seeded in a fresh database. Database
+setup and integration tests do not require it; the frontend harness needs a
+separately provisioned local teacher account.
 
 ## Build
 
@@ -53,18 +126,17 @@ sandbox verification, target-environment load test, or restore exercise.
 ## Local dependencies
 
 ```bash
-docker compose up -d postgres minio
+docker compose up -d postgres s3mock
 ```
 
-This starts a disposable PostgreSQL 17 instance with local-only roles and MinIO.
-It does not apply migrations automatically. Use the procedure in
-`docs/operations/database-provisioning.md` with the local migration role, then
-run `db/roles.sql` and `db/rls.sql`. For the full local API/worker stack see
+This starts PostgreSQL 17 and the Moto S3-compatible mock with local-only
+credentials. It does not apply migrations automatically. Follow the database
+team setup above. For the complete local API/worker stack see
 `docs/operations/local-docker.md`.
 
-Local-only connection values are in `src/EduCore.Api/appsettings.Development.json`
-and `workers/EduCore.Worker/appsettings.Development.json`. They are not
-production credentials.
+Local `appsettings.Development.json` files are ignored by Git and may exist on a
+developer machine. A fresh clone should use the Compose setup; never copy local
+credentials into a shared or production environment.
 
 ### Frontend-local payment path
 
@@ -98,19 +170,23 @@ login.
 
 ## Configuration
 
-Copy `.env.example` into an approved secret store. Production requires
-environment-provided `Platform__ConnectionString` and, when
-`Providers__Mode=Live`, all six provider configurations. Live startup fails fast
-if any provider is incomplete, and refuses `Paymob:Sandbox=true`.
+`.env.example` documents configuration names and sample values; it contains no
+live provider credentials. Keep actual `.env` files and local settings out of
+Git. Production secrets must come from the approved secret manager. Production
+requires `Platform__ConnectionString` and, when `Providers__Mode=Live`, all six
+provider configurations. Live startup fails fast if any provider is incomplete
+and refuses `Paymob:Sandbox=true`.
 
 The API and worker must use `educore_app` (RLS enforced). Migrations use
 `educore_migrator`; the application never auto-migrates at startup.
 
 ## Status and caveats
 
-- The initial EF migration exists but has not been applied to any database.
-- The data dictionary (`docs/data-dictionary-draft.md`) requires review before
-  the first migration application.
+- EF migrations have been exercised against isolated integration-test and
+  developer-local Compose databases. No migration has been approved for a
+  persistent shared or production database.
+- The data dictionary (`docs/data-dictionary-draft.md`) remains a draft and
+  requires review before migrations are applied to a persistent database.
 - No cloud resource, paid provider account, deployment, live message, or card
   charge was created.
 - No production performance or restore evidence exists yet. See

@@ -3,9 +3,11 @@
 **Status:** Draft for owner, legal/accounting, and data-protection review.
 **Date:** 2026-10-27
 **Source of truth:** `EduCore_Backend_Architecture_v2_1_merged.md` and the accepted ADRs.
-**Important:** The initial EF migration exists in the repository but has not been
-applied to any database. Do not apply it until this dictionary is reviewed and
-approved. The dictionary describes the intended schema, not production data.
+**Important:** The initial EF migration has been exercised against isolated
+integration-test and developer-local Compose databases. It has not been approved
+for a persistent shared or production database. Do not apply it there until this
+dictionary is reviewed and approved. The dictionary describes the intended
+schema, not production data.
 
 ## Conventions
 

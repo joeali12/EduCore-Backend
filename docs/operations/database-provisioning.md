@@ -1,6 +1,8 @@
 # Database Provisioning and RLS Verification
 
-**Status:** Procedure ready; not executed against any database.
+**Status:** Validated against isolated integration-test and developer-local
+Compose PostgreSQL databases; not executed against a persistent shared or
+production database.
 **Scope:** PostgreSQL 17, EF Core migrations, the runtime role, RLS, and the
 initial schema. No paid resource or production credential is created by this
 document.
@@ -30,8 +32,9 @@ release/operations step, not an API startup step.
      --project src/EduCore.Infrastructure \
      --startup-project src/EduCore.Api
    ```
-   The initial migration in this repository has not been applied. Confirm the
-   data dictionary review is complete first.
+   The initial migration has been exercised against isolated integration-test
+   and developer-local Compose databases. Confirm the data dictionary review is
+   complete before applying it to a persistent shared or production database.
 3. Grant runtime DML privileges:
    ```bash
    psql "$EDUCORE_MIGRATION_CONNECTION" -f db/roles.sql
