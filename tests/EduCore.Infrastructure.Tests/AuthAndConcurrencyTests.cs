@@ -16,7 +16,8 @@ using Xunit;
 
 namespace EduCore.Infrastructure.Tests;
 
-public sealed class AuthAndConcurrencyTests(PostgresFixture postgres) : IClassFixture<PostgresFixture>, IAsyncLifetime
+[Collection(PostgresCollection.Name)]
+public sealed class AuthAndConcurrencyTests(PostgresFixture postgres) : IAsyncLifetime
 {
     public Task InitializeAsync() => postgres.ResetAsync();
 

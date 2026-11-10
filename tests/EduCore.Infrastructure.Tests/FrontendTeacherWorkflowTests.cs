@@ -21,7 +21,8 @@ namespace EduCore.Infrastructure.Tests;
 /// Synthetic teacher journey covering the main frontend workflows against
 /// disposable PostgreSQL. Uses reserved .test emails and no live providers.
 /// </summary>
-public sealed class FrontendTeacherWorkflowTests(PostgresFixture postgres) : IClassFixture<PostgresFixture>, IAsyncLifetime
+[Collection(PostgresCollection.Name)]
+public sealed class FrontendTeacherWorkflowTests(PostgresFixture postgres) : IAsyncLifetime
 {
     public Task InitializeAsync() => postgres.ResetAsync();
 

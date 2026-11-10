@@ -16,6 +16,9 @@ namespace EduCore.Infrastructure.Tests;
 
 public sealed class PostgresFixture : IAsyncLifetime
 {
+    /// <summary>Stable key so concurrent fixture boots serialize on one database.</summary>
+    private const long BootstrapAdvisoryLockKey = 872_014_001;
+
     private PostgreSqlContainer? _postgres;
     private string _adminConnectionString = string.Empty;
     private readonly string? _externalAdminConnection =
@@ -52,6 +55,32 @@ public sealed class PostgresFixture : IAsyncLifetime
             Password = "educore_app_test_only"
         }.ConnectionString;
 
+        // Hold a session advisory lock for the whole bootstrap. CI points every
+        // worker at one PostgreSQL service; without this lock, concurrent role
+        // creation / MigrateAsync / roles+rls scripts collide (42P07, deadlocks,
+        // duplicate pg_authid rows) even when a collection fixture is in place.
+        await using var lockConnection = new NpgsqlConnection(AdminConnectionString);
+        await lockConnection.OpenAsync();
+        await using (var lockCommand = new NpgsqlCommand(
+            $"SELECT pg_advisory_lock({BootstrapAdvisoryLockKey})", lockConnection))
+        {
+            await lockCommand.ExecuteNonQueryAsync();
+        }
+
+        try
+        {
+            await BootstrapSchemaAsync();
+        }
+        finally
+        {
+            await using var unlockCommand = new NpgsqlCommand(
+                $"SELECT pg_advisory_unlock({BootstrapAdvisoryLockKey})", lockConnection);
+            await unlockCommand.ExecuteNonQueryAsync();
+        }
+    }
+
+    private async Task BootstrapSchemaAsync()
+    {
         var databaseName = new NpgsqlConnectionStringBuilder(AdminConnectionString).Database
             ?? throw new InvalidOperationException("The PostgreSQL admin connection string must include a database name.");
         await ExecuteAsync(AdminConnectionString, $"""
