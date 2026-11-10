@@ -9,7 +9,7 @@ services:
       POSTGRES_PASSWORD: educore_superuser_local_only
       POSTGRES_DB: postgres
     ports:
-      - "127.0.0.1:5434:5432"
+      - "127.0.0.1:${EDUCORE_POSTGRES_HOST_PORT:-5435}:5432"
     volumes:
       - educore-postgres-data:/var/lib/postgresql/data
       - ./db/local-init.sql:/docker-entrypoint-initdb.d/01-local-init.sql:ro,Z
@@ -97,6 +97,11 @@ services:
       Providers__S3__ForcePathStyle: "true"
       Providers__S3__AccessKeyId: educore_local_only
       Providers__S3__SecretAccessKey: educore_s3mock_local_only
+      # This compose file is local-only and publishes the API on loopback.
+      # Raise the per-IP global limit so the approved local load profile can
+      # measure the API instead of measuring the production-safe limiter.
+      RateLimit__GlobalPermitLimit: "30000"
+      RateLimit__GlobalWindowSeconds: "60"
     ports:
       - "127.0.0.1:8082:8080"
     depends_on:
@@ -118,6 +123,28 @@ services:
       createbucket:
         condition: service_completed_successfully
     restart: unless-stopped
+
+  # Local-only runner. It uses the same Docker network as the API so the API
+  # sees a direct in-network client while the load test preserves cookie auth.
+  loadtest:
+    image: mcr.microsoft.com/dotnet/sdk:10.0.403
+    profiles: ["performance"]
+    working_dir: /src
+    volumes:
+      - .:/src:Z
+    environment:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+    depends_on:
+      - api
+    entrypoint:
+      - dotnet
+      - run
+      - --project
+      - tools/performance/EduCore.LoadTest/EduCore.LoadTest.csproj
+      - --
+      - --base-url
+      - http://api:8080
+    restart: "no"
 
 volumes:
   educore-postgres-data:

@@ -8,6 +8,10 @@ Payments use the in-process `FakePaymentProvider` when Paymob credentials are
 absent under `Providers__Mode=Sandbox`; that adapter never contacts Paymob or
 charges a card.
 
+PostgreSQL is published on `127.0.0.1:5435` by default for host tools. Set
+`EDUCORE_POSTGRES_HOST_PORT` to another free local port if needed; containers
+continue to connect to `postgres:5432` on the compose network.
+
 ## First run
 
 1. From the repository root, apply migrations and then the database roles/RLS
@@ -72,11 +76,16 @@ need to keep local work.
 ## Synthetic performance data
 
 The committed performance plan requires 50,000 synthetic students, relational
-records, multiple tenants, and a measured 200-RPS run. This compose setup only
-provides the environment; it does not claim that data has been generated or
-that the performance gate has passed. Use reserved `.invalid` email addresses
-and non-routable fixture phone numbers. Never generate real student data, send
-messages, or call live payment/AI providers during load testing.
+records, multiple tenants, and a measured 200-RPS run. The optional guarded seed
+in `tools/performance/seed-local.sql` creates that local dataset after the
+database schema and RLS setup is complete. Run it with
+`tools/performance/seed-local.sh --apply-local-synthetic-data` on Bash or
+`tools/performance/seed-local.ps1 -ApplyLocalSyntheticData` on Windows
+PowerShell. Both require the expected local container and an explicit typed
+confirmation. The seed does not claim that the performance gate has passed.
+Use reserved `.invalid` email addresses and fixture phone numbers. Never load
+real student data, send messages, or call live payment/AI providers during load
+testing.
 
 The API currently has no dedicated bulk synthetic-data generator. Use the
 existing isolated integration-test fixtures for relational test data; add a

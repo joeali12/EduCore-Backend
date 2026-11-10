@@ -7,17 +7,28 @@ gate.
 
 ## Apply
 
-Start the local stack first, then run:
+This is for the isolated local Docker database only. Before the first migration,
+review and approve `docs/data-dictionary-draft.md`, then follow the first-run
+schema and RLS steps in `docs/operations/local-docker.md`. The seed is separate
+from the older `edu_core 2` database and the Excel import pipeline.
+
+On Bash, run:
 
 ```bash
 tools/performance/seed-local.sh --apply-local-synthetic-data
 ```
 
-The script checks that the exact `educore-postgres` container uses
+On Windows PowerShell, use the guarded equivalent:
+
+```powershell
+.\tools\performance\seed-local.ps1 -ApplyLocalSyntheticData
+```
+
+Both scripts check that the exact `educore-postgres` container uses
 `postgres:17-alpine`, that the database is `educore`, and that the connection
-uses the container's local Unix socket. It then asks for the exact confirmation
-phrase. The SQL has independent database-side guards and a duplicate-seed check.
-It aborts if the expected local environment is not present.
+uses the container's local Unix socket. They ask for the exact confirmation
+phrase before writing. The SQL has independent database-side guards and a
+duplicate-seed check. They abort if the expected local environment is absent.
 
 The seed is intentionally one-time. It creates these local demo owners:
 
