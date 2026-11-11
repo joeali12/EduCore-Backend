@@ -66,7 +66,12 @@ public sealed class InvoicePaidAmountRepairScheduler(EduCoreDbContext db, IClock
                   AND p.status IN ('Completed', 'Reversed')
             ) derived
             WHERE i.status NOT IN ('Draft', 'Void')
-              AND i.paid_amount <> derived.paid
+              AND (
+                    i.paid_amount <> derived.paid
+                 OR (derived.paid <= 0 AND i.status <> 'Issued')
+                 OR (derived.paid > 0 AND derived.paid < i.total_amount AND i.status <> 'PartiallyPaid')
+                 OR (derived.paid >= i.total_amount AND i.status <> 'Paid')
+              )
             ORDER BY i.tenant_id, i.id
             LIMIT @Limit
             """,

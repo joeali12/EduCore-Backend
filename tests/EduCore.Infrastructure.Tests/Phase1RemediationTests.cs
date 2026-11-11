@@ -212,53 +212,95 @@ public sealed class Phase1RemediationTests(PostgresFixture postgres) : IAsyncLif
     }
 
     [Fact]
-    public async Task Paid_amount_repair_scheduler_queues_and_repairs_cache_drift()
+    public async Task Paid_amount_repair_restores_full_partial_and_post_reversal_status()
     {
-        var fixture = await postgres.SeedPaymentAsync(100m, 100m, PaymentStatus.Completed);
-        await postgres.ExecuteAsync(
-            "UPDATE finance.invoices SET paid_amount=0 WHERE id=@id", new { id = fixture.InvoiceId });
+        // Full payment drifted to zero / Issued → Paid + 100.
+        var full = await postgres.SeedPaymentAsync(100m, 100m, PaymentStatus.Completed);
+        await postgres.ExecuteAsync("""
+            UPDATE finance.invoices SET paid_amount=0, status='Issued' WHERE id=@id
+            """, new { id = full.InvoiceId });
+
+        // Partial payment: 40 of 100.
+        var partial = await postgres.SeedPaymentAsync(100m, 40m, PaymentStatus.Completed);
+        await postgres.ExecuteAsync("""
+            UPDATE finance.invoices SET paid_amount=0, status='Paid' WHERE id=@id
+            """, new { id = partial.InvoiceId });
+
+        // Full payment then reversal → net 0 / Issued.
+        var reversed = await postgres.SeedPaymentAsync(100m, 100m, PaymentStatus.Completed);
+        var openedForReversal = await OpenTenantAsync(reversed.TenantId, Guid.NewGuid(), []);
+        await using (var reverseDb = openedForReversal.Db)
+        {
+            var finance = CreateFinanceService(reverseDb, openedForReversal.Context, new TestPaymentProvider());
+            await finance.ReversePaymentAsync(reversed.PaymentId,
+                new ReversePaymentRequest("Refund", 100m, "repair status reversal", null),
+                $"repair-reversal-{Guid.NewGuid():N}", CancellationToken.None);
+        }
+        await postgres.ExecuteAsync("""
+            UPDATE finance.invoices SET paid_amount=100, status='Paid' WHERE id=@id
+            """, new { id = reversed.InvoiceId });
 
         await using var db = postgres.CreateAppContext();
         var scheduler = new InvoicePaidAmountRepairScheduler(db, postgres.Clock);
-        var scheduled = await scheduler.ScheduleAsync(CancellationToken.None);
-        Assert.True(scheduled >= 1);
-        Assert.Equal(1L, await postgres.ReadAsync<long>("""
-            SELECT count(*) FROM platform.background_jobs
-            WHERE tenant_id=@tenant AND job_type=@job AND payload_json->>'invoiceId'=@invoice
-            """, new
-        {
-            tenant = fixture.TenantId,
-            job = InvoicePaidAmountRepairScheduler.JobType,
-            invoice = fixture.InvoiceId.ToString()
-        }));
+        Assert.True(await scheduler.ScheduleAsync(CancellationToken.None) >= 3);
 
         var context = new TenantContext();
         await using var workerDb = postgres.CreateAppContext(context);
-        var finance = new FinanceService(workerDb, context, new AuditWriter(workerDb, postgres.Clock),
+        var workerFinance = new FinanceService(workerDb, context, new AuditWriter(workerDb, postgres.Clock),
             new OutboxWriter(workerDb, postgres.Clock), new EfUnitOfWork(workerDb), new TestPaymentProvider(),
             new NumberSequence(workerDb, context), postgres.Clock);
         var processor = new BackgroundJobProcessor(workerDb, context, new NoopAiProvider(), new NoopEmailProvider(),
             new NoopSmsProvider(), new NoopWhatsAppProvider(), new NoopObjectStorage(), new AllowedSubscriptionService(),
             new AuditWriter(workerDb, postgres.Clock), postgres.Clock, NullLogger<BackgroundJobProcessor>.Instance,
-            finance: finance);
+            finance: workerFinance);
 
-        Assert.True(await processor.ProcessNextAsync("paid-amount-repair-worker", CancellationToken.None));
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.True(await processor.ProcessNextAsync($"paid-amount-repair-worker-{i}", CancellationToken.None));
+        }
+
         Assert.Equal(100m, await postgres.ReadAsync<decimal>(
-            "SELECT paid_amount FROM finance.invoices WHERE id=@id", new { id = fixture.InvoiceId }));
-        Assert.Equal(1L, await postgres.ReadAsync<long>("""
-            SELECT count(*) FROM platform.audit_logs
-            WHERE tenant_id=@tenant AND entity_id=@invoice AND action='invoice.paid_amount.drift_corrected'
-            """, new { tenant = fixture.TenantId, invoice = fixture.InvoiceId }));
+            "SELECT paid_amount FROM finance.invoices WHERE id=@id", new { id = full.InvoiceId }));
+        Assert.Equal("Paid", await postgres.ReadAsync<string>(
+            "SELECT status FROM finance.invoices WHERE id=@id", new { id = full.InvoiceId }));
+
+        Assert.Equal(40m, await postgres.ReadAsync<decimal>(
+            "SELECT paid_amount FROM finance.invoices WHERE id=@id", new { id = partial.InvoiceId }));
+        Assert.Equal("PartiallyPaid", await postgres.ReadAsync<string>(
+            "SELECT status FROM finance.invoices WHERE id=@id", new { id = partial.InvoiceId }));
+
+        Assert.Equal(0m, await postgres.ReadAsync<decimal>(
+            "SELECT paid_amount FROM finance.invoices WHERE id=@id", new { id = reversed.InvoiceId }));
+        Assert.Equal("Issued", await postgres.ReadAsync<string>(
+            "SELECT status FROM finance.invoices WHERE id=@id", new { id = reversed.InvoiceId }));
     }
 
     [Fact]
-    public async Task Database_readiness_requires_applied_migrations_and_forced_rls()
+    public async Task Database_readiness_requires_migration_ids_and_forced_rls_on_all_tenant_tables()
     {
         await using var db = postgres.CreateAppContext();
         var check = new DatabaseHealthCheck(db);
-        var result = await check.CheckHealthAsync(new HealthCheckContext(), CancellationToken.None);
-        Assert.Equal(HealthStatus.Healthy, result.Status);
-        Assert.Contains("forced RLS", result.Description, StringComparison.OrdinalIgnoreCase);
+        var healthy = await check.CheckHealthAsync(new HealthCheckContext(), CancellationToken.None);
+        Assert.True(healthy.Status == HealthStatus.Healthy, healthy.Description + " " + healthy.Exception);
+        Assert.Contains("forced RLS on all tenant_id tables", healthy.Description, StringComparison.OrdinalIgnoreCase);
+
+        var expected = db.Database.GetMigrations().OrderBy(x => x, StringComparer.Ordinal).ToArray();
+        var applied = await postgres.QueryAsync<string>("""
+            SELECT "MigrationId" FROM platform.__ef_migrations_history ORDER BY "MigrationId"
+            """);
+        Assert.Equal(expected, applied);
+
+        await postgres.ExecuteAsync("ALTER TABLE finance.payments NO FORCE ROW LEVEL SECURITY");
+        try
+        {
+            var unhealthy = await check.CheckHealthAsync(new HealthCheckContext(), CancellationToken.None);
+            Assert.Equal(HealthStatus.Unhealthy, unhealthy.Status);
+            Assert.Contains("finance.payments", unhealthy.Description, StringComparison.Ordinal);
+        }
+        finally
+        {
+            await postgres.ExecuteAsync("ALTER TABLE finance.payments FORCE ROW LEVEL SECURITY");
+        }
     }
 
     private async Task SeedStarterPlanAsync()

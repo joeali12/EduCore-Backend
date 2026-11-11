@@ -1669,18 +1669,26 @@ public sealed class FinanceService(
                         p.Status == PaymentStatus.Completed || p.Status == PaymentStatus.Reversed),
                     a => a.PaymentId, p => p.Id, (a, _) => a)
                 .SumAsync(a => a.Amount - a.ReversedAmount, token));
+            var expectedStatus = derived <= 0
+                ? InvoiceStatus.Issued
+                : derived < invoice.TotalAmount
+                    ? InvoiceStatus.PartiallyPaid
+                    : InvoiceStatus.Paid;
             var cached = Money.Round(invoice.PaidAmount);
-            if (cached == derived)
+            var statusBefore = invoice.Status;
+            if (cached == derived && statusBefore == expectedStatus)
             {
                 await transaction.CommitAsync(token);
                 return false;
             }
 
             invoice.PaidAmount = derived;
+            invoice.Status = expectedStatus;
             invoice.UpdatedAt = clock.UtcNow;
             await audit.WriteAsync(tenantId, null, AuditActorType.System,
                 "invoice.paid_amount.drift_corrected", "Invoice", invoice.Id,
-                new { PaidAmount = cached }, new { PaidAmount = derived, Source = "scheduled_repair" },
+                new { PaidAmount = cached, Status = statusBefore.ToString() },
+                new { PaidAmount = derived, Status = expectedStatus.ToString(), Source = "scheduled_repair" },
                 null, null, token);
             await db.SaveChangesAsync(token);
             await transaction.CommitAsync(token);
