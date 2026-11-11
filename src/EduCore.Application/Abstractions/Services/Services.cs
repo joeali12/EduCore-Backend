@@ -85,6 +85,7 @@ public interface IFinanceService
     Task<PaymentResponse> ReversePaymentAsync(Guid paymentId, ReversePaymentRequest request, string idempotencyKey, CancellationToken cancellationToken);
     Task<WebhookProcessingResponse> ProcessWebhookAsync(string provider, string rawBody, string? signature, CancellationToken cancellationToken);
     Task<WebhookProcessingResponse> ReconcilePaymentAttemptAsync(Guid attemptId, CancellationToken cancellationToken);
+    Task<bool> RepairInvoicePaidAmountAsync(Guid invoiceId, CancellationToken cancellationToken);
     Task<ReceiptResponse> CreateReceiptAsync(Guid paymentId, CancellationToken cancellationToken);
     Task<ExpenseResponse> CreateExpenseAsync(CreateExpenseRequest request, CancellationToken cancellationToken);
     Task<PagedResult<ExpenseResponse>> ListExpensesAsync(string? cursor, int limit, CancellationToken cancellationToken);

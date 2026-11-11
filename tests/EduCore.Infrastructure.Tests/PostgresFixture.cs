@@ -142,6 +142,10 @@ public sealed class PostgresFixture : IAsyncLifetime
                 END IF;
             END $$;
             """);
+        // Keep RLS/grants aligned with the repo scripts when the shared
+        // collection fixture outlives a script edit during local iteration.
+        await ExecuteScriptAsync("db/roles.sql");
+        await ExecuteScriptAsync("db/rls.sql");
     }
 
     public async Task<PaymentFixture> SeedPaymentAsync(

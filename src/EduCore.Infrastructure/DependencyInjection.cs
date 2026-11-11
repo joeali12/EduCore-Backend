@@ -72,6 +72,7 @@ public static class DependencyInjection
         services.AddScoped<NumberSequence>();
         services.AddScoped<BackgroundJobProcessor>();
         services.AddScoped<PaymentReconciliationScheduler>();
+        services.AddScoped<InvoicePaidAmountRepairScheduler>();
         services.AddScoped<OperationalCleanupScheduler>();
         services.AddScoped<OutboxPublisher>();
         services.AddSingleton<IOutboxTransport, LoggingOutboxTransport>();

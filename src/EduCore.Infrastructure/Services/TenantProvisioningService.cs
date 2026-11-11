@@ -61,6 +61,12 @@ public sealed class TenantProvisioningService(
         var committed = false;
         try
         {
+            // Serialize concurrent provisioning for the same slug so one request
+            // wins with 201 and the other maps to TENANT_SLUG_EXISTS instead of 500.
+            await db.Database.ExecuteSqlRawAsync(
+                "SELECT pg_advisory_xact_lock(hashtextextended({0}, 0))",
+                [$"tenant-slug:{normalizedSlug}"], cancellationToken);
+
             if (await db.Tenants.IgnoreQueryFilters().AnyAsync(x => x.Slug == normalizedSlug, cancellationToken))
             {
                 throw new DomainException("TENANT_SLUG_EXISTS", "That tenant slug is already in use.");

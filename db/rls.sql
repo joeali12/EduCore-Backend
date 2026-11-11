@@ -166,6 +166,13 @@ CREATE POLICY tenant_isolation ON finance.invoices
     USING (tenant_id = app_private.current_tenant_id())
     WITH CHECK (tenant_id = app_private.current_tenant_id());
 
+-- Scheduled paid_amount repair scans allocations across tenants while
+-- app.worker is set, then enqueues per-tenant repair jobs.
+DROP POLICY IF EXISTS worker_read ON finance.invoices;
+CREATE POLICY worker_read ON finance.invoices
+    FOR SELECT TO educore_app
+    USING (app_private.is_worker());
+
 ALTER TABLE finance.invoice_lines ENABLE ROW LEVEL SECURITY;
 ALTER TABLE finance.invoice_lines FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON finance.invoice_lines;
@@ -181,6 +188,10 @@ CREATE POLICY tenant_isolation ON finance.payments
     FOR ALL TO educore_app
     USING (tenant_id = app_private.current_tenant_id())
     WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS worker_read ON finance.payments;
+CREATE POLICY worker_read ON finance.payments
+    FOR SELECT TO educore_app
+    USING (app_private.is_worker());
 
 ALTER TABLE finance.payment_allocations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE finance.payment_allocations FORCE ROW LEVEL SECURITY;
@@ -189,6 +200,10 @@ CREATE POLICY tenant_isolation ON finance.payment_allocations
     FOR ALL TO educore_app
     USING (tenant_id = app_private.current_tenant_id())
     WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS worker_read ON finance.payment_allocations;
+CREATE POLICY worker_read ON finance.payment_allocations
+    FOR SELECT TO educore_app
+    USING (app_private.is_worker());
 
 ALTER TABLE finance.reversals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE finance.reversals FORCE ROW LEVEL SECURITY;
@@ -441,6 +456,14 @@ DROP POLICY IF EXISTS payment_webhook_lookup ON finance.payment_attempts;
 CREATE POLICY payment_webhook_lookup ON finance.payment_attempts
     FOR SELECT TO educore_app
     USING (app_private.flag('app.webhook_lookup'));
+
+-- Worker maintenance may cancel abandoned pending attempts across tenants
+-- during reconciliation sweeps. Reads still use webhook_lookup / tenant policies.
+DROP POLICY IF EXISTS payment_attempt_worker_maintain ON finance.payment_attempts;
+CREATE POLICY payment_attempt_worker_maintain ON finance.payment_attempts
+    FOR UPDATE TO educore_app
+    USING (app_private.is_worker())
+    WITH CHECK (app_private.is_worker());
 
 -- ---------------------------------------------------------------------------
 -- Audit logs: tenant rows follow normal isolation. Authentication failures and

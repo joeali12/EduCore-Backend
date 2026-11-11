@@ -74,6 +74,10 @@ public sealed class BackgroundJobProcessor(
             {
                 await ReconcilePaymentAttemptAsync(job, leaseCts.Token);
             }
+            else if (job.JobType == InvoicePaidAmountRepairScheduler.JobType)
+            {
+                await RepairInvoicePaidAmountAsync(job, leaseCts.Token);
+            }
             else
             {
                 await using var transaction = await db.Database.BeginTransactionAsync(leaseCts.Token);
@@ -222,7 +226,6 @@ public sealed class BackgroundJobProcessor(
         var service = finance ?? throw new InvalidOperationException("Finance service is unavailable to the worker.");
         using var payload = JsonDocument.Parse(job.PayloadJson);
         var attemptId = payload.RootElement.GetProperty("attemptId").GetGuid();
-        var connection = db.Database.GetDbConnection();
         await db.Database.OpenConnectionAsync(cancellationToken);
         try
         {
@@ -230,6 +233,29 @@ public sealed class BackgroundJobProcessor(
                 [tenantId.ToString()], cancellationToken);
             await db.Database.ExecuteSqlRawAsync("SELECT set_config('app.worker', 'true', false)", cancellationToken);
             await service.ReconcilePaymentAttemptAsync(attemptId, cancellationToken);
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlRawAsync("SELECT set_config('app.current_tenant_id', '', false), set_config('app.worker', 'false', false)",
+                CancellationToken.None);
+            await db.Database.CloseConnectionAsync();
+        }
+        await MarkStandaloneJobSucceededAsync(job, cancellationToken);
+    }
+
+    private async Task RepairInvoicePaidAmountAsync(LeasedJob job, CancellationToken cancellationToken)
+    {
+        var tenantId = job.TenantId ?? throw new DomainException("TENANT_REQUIRED", "A paid_amount repair job must be tenant-scoped.");
+        var service = finance ?? throw new InvalidOperationException("Finance service is unavailable to the worker.");
+        using var payload = JsonDocument.Parse(job.PayloadJson);
+        var invoiceId = payload.RootElement.GetProperty("invoiceId").GetGuid();
+        await db.Database.OpenConnectionAsync(cancellationToken);
+        try
+        {
+            await db.Database.ExecuteSqlRawAsync("SELECT set_config('app.current_tenant_id', {0}, false)",
+                [tenantId.ToString()], cancellationToken);
+            await db.Database.ExecuteSqlRawAsync("SELECT set_config('app.worker', 'true', false)", cancellationToken);
+            await service.RepairInvoicePaidAmountAsync(invoiceId, cancellationToken);
         }
         finally
         {
