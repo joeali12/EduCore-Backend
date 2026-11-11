@@ -483,7 +483,12 @@ CREATE POLICY tenant_isolation ON platform.audit_logs
 DROP POLICY IF EXISTS global_auth_audit_insert ON platform.audit_logs;
 CREATE POLICY global_auth_audit_insert ON platform.audit_logs
     FOR INSERT TO educore_app
-    WITH CHECK (tenant_id IS NULL AND actor_type = 'User');
+    WITH CHECK (
+        tenant_id IS NULL AND (
+            actor_type = 'User'
+            OR (actor_type = 'PlatformOperator' AND app_private.is_platform_operator())
+        )
+    );
 
 DROP POLICY IF EXISTS platform_read ON platform.audit_logs;
 CREATE POLICY platform_read ON platform.audit_logs
