@@ -12,12 +12,22 @@ using EduCore.Contracts.Tenancy;
 
 namespace EduCore.Application.Abstractions.Services;
 
+/// <summary>
+/// Server-side login result. <see cref="SessionToken"/> stays inside the API
+/// boundary so it can be written to the HttpOnly cookie and is not part of the
+/// public contracts assembly surface.
+/// </summary>
+public sealed record AuthenticatedSession(
+    string SessionToken,
+    DateTimeOffset ExpiresAt,
+    SessionResponse Session);
+
 public interface IAuthService
 {
-    Task<LoginResponse> LoginAsync(LoginRequest request, string? ip, string? userAgent, CancellationToken cancellationToken);
+    Task<AuthenticatedSession> LoginAsync(LoginRequest request, string? ip, string? userAgent, CancellationToken cancellationToken);
     Task<SessionResponse?> ResolveSessionAsync(string sessionToken, CancellationToken cancellationToken);
     Task LogoutAsync(string sessionToken, CancellationToken cancellationToken);
-    Task<LoginResponse> SwitchTenantAsync(string sessionToken, Guid tenantId, CancellationToken cancellationToken);
+    Task<AuthenticatedSession> SwitchTenantAsync(string sessionToken, Guid tenantId, CancellationToken cancellationToken);
     Task RequestPasswordResetAsync(string email, CancellationToken cancellationToken);
     Task ResetPasswordAsync(string token, string newPassword, CancellationToken cancellationToken);
     Task AcceptInvitationAsync(string token, string fullName, string password, CancellationToken cancellationToken);

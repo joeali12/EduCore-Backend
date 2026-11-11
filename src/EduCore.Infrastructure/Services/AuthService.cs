@@ -30,7 +30,7 @@ public sealed class AuthService(
 {
     private readonly AuthOptions _options = authOptions.Value;
 
-    public async Task<LoginResponse> LoginAsync(LoginRequest request, string? ip, string? userAgent, CancellationToken cancellationToken)
+    public async Task<AuthenticatedSession> LoginAsync(LoginRequest request, string? ip, string? userAgent, CancellationToken cancellationToken)
     {
         var emailAddress = NormalizeEmail(request.Email);
         var now = clock.UtcNow;
@@ -129,7 +129,7 @@ public sealed class AuthService(
             // the transaction commits and clears those settings.
             var response = await BuildSessionResponseAsync(user, session, memberships, platformOperator is not null, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-            return new LoginResponse(token, session.ExpiresAt, response);
+            return new AuthenticatedSession(token, session.ExpiresAt, response);
         }
         catch
         {
@@ -258,7 +258,7 @@ public sealed class AuthService(
         tenantContext.Clear();
     }
 
-    public async Task<LoginResponse> SwitchTenantAsync(string sessionToken, Guid tenantId, CancellationToken cancellationToken)
+    public async Task<AuthenticatedSession> SwitchTenantAsync(string sessionToken, Guid tenantId, CancellationToken cancellationToken)
     {
         var now = clock.UtcNow;
         var tokenHash = tokens.HashToken(sessionToken);
@@ -306,7 +306,7 @@ public sealed class AuthService(
 
             tenantContext.SetUser(user.Id, false);
             tenantContext.SetTenant(tenantId, membership.PermissionsVersion, PermissionsFor(membership));
-            return new LoginResponse(newToken, session.ExpiresAt, response);
+            return new AuthenticatedSession(newToken, session.ExpiresAt, response);
         }
         catch
         {

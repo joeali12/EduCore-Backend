@@ -38,7 +38,7 @@ public static class AuthEndpoints
             })
             .AllowPublic()
             .RequireRateLimiting("login")
-            .WithSummary("Start a server-side session and set the session cookie.");
+            .WithSummary("Start a server-side session and set the session cookie. The session token is cookie-only.");
 
         group.MapPost("/logout", async (
                 HttpContext context,
@@ -208,6 +208,4 @@ public static class AuthEndpoints
     private static IResult RateLimited() =>
         Results.Json(new ApiError("RATE_LIMITED", "Too many requests. Try again later."),
             statusCode: StatusCodes.Status429TooManyRequests);
-
-    public sealed record LoginHttpResponse(SessionResponse Session, DateTimeOffset ExpiresAt);
 }

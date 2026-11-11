@@ -3,6 +3,7 @@ using EduCore.Api.Endpoints;
 using EduCore.Api.Infrastructure;
 using EduCore.Contracts.Common;
 using EduCore.Infrastructure;
+using EduCore.Infrastructure.Configuration;
 using EduCore.Infrastructure.Options;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -11,6 +12,9 @@ using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
 
 var builder = WebApplication.CreateBuilder(args);
+
+ProductionSecurityConfiguration.ValidateDatabaseForEnvironment(builder.Configuration, builder.Environment);
+ProductionSecurityConfiguration.ValidateWebHostForEnvironment(builder.Configuration, builder.Environment);
 
 builder.Services.AddEduCoreInfrastructure(builder.Configuration);
 builder.Services.AddOpenApi("v1");
@@ -219,8 +223,16 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi("/openapi/{documentName}.json").AllowAnonymous();
 }
 
-app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
-app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") }).AllowAnonymous();
+app.MapHealthChecks("/health/live", new HealthCheckOptions
+{
+    Predicate = _ => false,
+    ResponseWriter = PublicHealthResponseWriter.WriteAsync
+}).AllowAnonymous();
+app.MapHealthChecks("/health/ready", new HealthCheckOptions
+{
+    Predicate = check => check.Tags.Contains("ready"),
+    ResponseWriter = PublicHealthResponseWriter.WriteAsync
+}).AllowAnonymous();
 
 app.MapAuthEndpoints();
 app.MapPlatformEndpoints();

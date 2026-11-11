@@ -2,10 +2,14 @@ namespace EduCore.Contracts.Auth;
 
 public sealed record LoginRequest(string Email, string Password, Guid? TenantId = null);
 
-public sealed record LoginResponse(
-    string SessionToken,
-    DateTimeOffset ExpiresAt,
-    SessionResponse Session);
+/// <summary>
+/// Cookie-authenticated login/switch-tenant HTTP body. The opaque session
+/// token is issued only via the HttpOnly session cookie and must never appear
+/// in JSON responses or OpenAPI contracts.
+/// </summary>
+public sealed record LoginHttpResponse(
+    SessionResponse Session,
+    DateTimeOffset ExpiresAt);
 
 public sealed record SessionResponse(
     Guid UserId,
