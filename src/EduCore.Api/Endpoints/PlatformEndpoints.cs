@@ -116,6 +116,19 @@ public static class PlatformEndpoints
             .RequirePlatformOperator()
             .WithSummary("Report provider configuration readiness without returning secrets.");
 
+        group.MapPost("/users/{userId:guid}/disable", async (
+                Guid userId,
+                ITenantContextAccessor tenantContext,
+                IAuthService auth,
+                CancellationToken cancellationToken) =>
+            {
+                var actorUserId = tenantContext.UserId
+                    ?? throw new InvalidOperationException("The platform operator was not resolved.");
+                return Results.Ok(await auth.DisableAccountAsync(userId, actorUserId, cancellationToken));
+            })
+            .RequirePlatformOperator()
+            .WithSummary("Disable a user account and revoke all of its active sessions.");
+
         return app;
     }
 }

@@ -69,6 +69,9 @@ public sealed class AuthService(
                     {
                         user.FailedLoginCount = 0;
                         user.LockoutEndsAt = now.AddMinutes(Math.Max(1, _options.LockoutMinutes));
+                        // Lockout must invalidate every existing session, not only
+                        // block new logins (owner session-revocation decision).
+                        await RevokeAllActiveSessionsAsync(user.Id, now, cancellationToken);
                     }
                 }
 
@@ -168,6 +171,17 @@ public sealed class AuthService(
             if (user is null || user.Status != UserStatus.Active)
             {
                 session.RevokedAt = now;
+                await db.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                tenantContext.Clear();
+                return null;
+            }
+
+            if (user.LockoutEndsAt is { } activeLockout && activeLockout > now)
+            {
+                // Defense in depth: a lockout that did not clear every session
+                // still cannot keep cookie-authenticated access alive.
+                await RevokeAllActiveSessionsAsync(user.Id, now, cancellationToken);
                 await db.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
                 tenantContext.Clear();
@@ -392,20 +406,72 @@ public sealed class AuthService(
 
             user.PasswordHash = passwords.Hash(newPassword);
             reset.UsedAt = now;
-
-            var sessions = await db.Sessions.IgnoreQueryFilters()
-                .Where(x => x.UserId == user.Id && x.RevokedAt == null)
-                .ToListAsync(cancellationToken);
-            foreach (var session in sessions)
-            {
-                session.RevokedAt = now;
-            }
+            await RevokeAllActiveSessionsAsync(user.Id, now, cancellationToken);
 
             await db.SaveChangesAsync(cancellationToken);
             await audit.WriteAsync(null, user.Id, AuditActorType.User, "auth.password.reset", "User", user.Id,
                 null, null, null, null, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
+        }
+    }
+
+    public async Task<DisableAccountResponse> DisableAccountAsync(Guid userId, Guid actorUserId, CancellationToken cancellationToken)
+    {
+        if (!tenantContext.IsPlatformOperator)
+        {
+            throw new DomainException("FORBIDDEN", "Only platform operators may disable accounts.");
+        }
+
+        if (userId == actorUserId)
+        {
+            throw new DomainException("CANNOT_DISABLE_SELF", "A platform operator cannot disable their own account.");
+        }
+
+        var now = clock.UtcNow;
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                "SELECT 1 FROM identity.users WHERE id = {0} FOR UPDATE", [userId], cancellationToken);
+            var user = await db.Users.IgnoreQueryFilters()
+                .SingleOrDefaultAsync(x => x.Id == userId, cancellationToken)
+                ?? throw new DomainException("USER_NOT_FOUND", "The user account was not found.");
+
+            if (user.Status == UserStatus.Disabled)
+            {
+                var revokedWhileDisabled = await RevokeAllActiveSessionsAsync(user.Id, now, cancellationToken);
+                if (revokedWhileDisabled > 0)
+                {
+                    await db.SaveChangesAsync(cancellationToken);
+                }
+
+                await transaction.CommitAsync(cancellationToken);
+                return new DisableAccountResponse(user.Id, user.DisabledAt ?? now, revokedWhileDisabled);
+            }
+
+            user.Status = UserStatus.Disabled;
+            user.DisabledAt = now;
+            user.LockoutEndsAt = null;
+            user.FailedLoginCount = 0;
+            var revoked = await RevokeAllActiveSessionsAsync(user.Id, now, cancellationToken);
+
+            // Null-tenant platform audit inserts require the transaction-local
+            // platform-operator flag (see global_auth_audit_insert in db/rls.sql).
+            await db.Database.ExecuteSqlRawAsync("""
+                SELECT set_config('app.current_user_id', {0}, true),
+                       set_config('app.is_platform_operator', 'true', true)
+                """, [actorUserId.ToString()], cancellationToken);
+            await audit.WriteAsync(null, actorUserId, AuditActorType.PlatformOperator, "auth.account.disabled",
+                "User", user.Id, null, new { RevokedSessionCount = revoked }, null, null, cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return new DisableAccountResponse(user.Id, now, revoked);
         }
         catch
         {
@@ -513,14 +579,7 @@ public sealed class AuthService(
 
             invitation.Status = InvitationStatus.Accepted;
             invitation.AcceptedAt = now;
-
-            var sessions = await db.Sessions.IgnoreQueryFilters()
-                .Where(x => x.UserId == user.Id && x.RevokedAt == null)
-                .ToListAsync(cancellationToken);
-            foreach (var session in sessions)
-            {
-                session.RevokedAt = now;
-            }
+            await RevokeAllActiveSessionsAsync(user.Id, now, cancellationToken);
 
             // AcceptInvitation is public, so SessionMiddleware has not populated
             // the scoped tenant context. The write guard and tenant stamping both
@@ -735,6 +794,19 @@ public sealed class AuthService(
             await transaction.RollbackAsync(cancellationToken);
             throw;
         }
+    }
+
+    private async Task<int> RevokeAllActiveSessionsAsync(Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var sessions = await db.Sessions.IgnoreQueryFilters()
+            .Where(x => x.UserId == userId && x.RevokedAt == null)
+            .ToListAsync(cancellationToken);
+        foreach (var session in sessions)
+        {
+            session.RevokedAt = now;
+        }
+
+        return sessions.Count;
     }
 
     private async Task<(string Token, Session Session)> CreateSessionAsync(User user, Membership? membership, string? ip, string? userAgent, CancellationToken cancellationToken)

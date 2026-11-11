@@ -48,3 +48,8 @@ public sealed record MembershipResponse(
     DateTimeOffset? AcceptedAt);
 
 public sealed record UpdateMembershipRequest(string? Role, IReadOnlyList<string>? Permissions, string? Status);
+
+public sealed record DisableAccountResponse(
+    Guid UserId,
+    DateTimeOffset DisabledAt,
+    int RevokedSessionCount);

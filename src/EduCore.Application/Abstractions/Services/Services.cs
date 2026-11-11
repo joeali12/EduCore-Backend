@@ -31,6 +31,11 @@ public interface IAuthService
     Task RequestPasswordResetAsync(string email, CancellationToken cancellationToken);
     Task ResetPasswordAsync(string token, string newPassword, CancellationToken cancellationToken);
     Task AcceptInvitationAsync(string token, string fullName, string password, CancellationToken cancellationToken);
+    /// <summary>
+    /// Platform-operator disablement: marks the account Disabled and revokes
+    /// every active session in the same transaction (ADR-005-M).
+    /// </summary>
+    Task<DisableAccountResponse> DisableAccountAsync(Guid userId, Guid actorUserId, CancellationToken cancellationToken);
     Task<InvitationResponse> CreateInvitationAsync(Guid tenantId, CreateInvitationRequest request, Guid actorUserId, bool exposeDevelopmentToken, CancellationToken cancellationToken);
     Task<IReadOnlyList<MembershipResponse>> ListMembershipsAsync(Guid tenantId, CancellationToken cancellationToken);
     Task<MembershipResponse> UpdateMembershipAsync(Guid tenantId, Guid membershipId, UpdateMembershipRequest request, Guid actorUserId, CancellationToken cancellationToken);
