@@ -293,13 +293,28 @@ public sealed class Phase1RemediationTests(PostgresFixture postgres) : IAsyncLif
         await postgres.ExecuteAsync("ALTER TABLE finance.payments NO FORCE ROW LEVEL SECURITY");
         try
         {
-            var unhealthy = await check.CheckHealthAsync(new HealthCheckContext(), CancellationToken.None);
-            Assert.Equal(HealthStatus.Unhealthy, unhealthy.Status);
-            Assert.Contains("finance.payments", unhealthy.Description, StringComparison.Ordinal);
+            var unhealthyPayments = await check.CheckHealthAsync(new HealthCheckContext(), CancellationToken.None);
+            Assert.Equal(HealthStatus.Unhealthy, unhealthyPayments.Status);
+            Assert.Contains("finance.payments", unhealthyPayments.Description, StringComparison.Ordinal);
         }
         finally
         {
             await postgres.ExecuteAsync("ALTER TABLE finance.payments FORCE ROW LEVEL SECURITY");
+        }
+
+        // Prove the check is not payments-only: a different tenant_id table
+        // without FORCE RLS must also fail readiness (Codex P2 regression).
+        await postgres.ExecuteAsync("ALTER TABLE finance.invoices NO FORCE ROW LEVEL SECURITY");
+        try
+        {
+            var unhealthyInvoices = await check.CheckHealthAsync(new HealthCheckContext(), CancellationToken.None);
+            Assert.Equal(HealthStatus.Unhealthy, unhealthyInvoices.Status);
+            Assert.Contains("finance.invoices", unhealthyInvoices.Description, StringComparison.Ordinal);
+            Assert.DoesNotContain("finance.payments", unhealthyInvoices.Description, StringComparison.Ordinal);
+        }
+        finally
+        {
+            await postgres.ExecuteAsync("ALTER TABLE finance.invoices FORCE ROW LEVEL SECURITY");
         }
     }
 
