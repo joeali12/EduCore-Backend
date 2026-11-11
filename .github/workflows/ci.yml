@@ -45,8 +45,10 @@ jobs:
 
       - name: Integration tests
         env:
-          # Prefer the disposable GitHub Actions PostgreSQL 17 service when the
-          # runner cannot start Testcontainers. Local developers with Docker keep
-          # the default Testcontainers path by leaving this unset.
+          # Shared Actions PostgreSQL 17 service. Tests use one PostgresCollection
+          # fixture (plus an advisory lock) so MigrateAsync / roles / RLS run once;
+          # do not point this at a shared non-disposable database.
+          # Local developers with Docker leave EDUCORE_TEST_PG_ADMIN unset
+          # and use Testcontainers instead.
           EDUCORE_TEST_PG_ADMIN: Host=127.0.0.1;Port=5432;Database=educore;Username=postgres;Password=educore_test_only
         run: dotnet test EduCore.slnx --configuration Release --no-build --no-restore --logger "trx;LogFileName=educore-integration-tests.trx"

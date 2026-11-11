@@ -404,6 +404,26 @@ public sealed class FinanceService(
             .SingleOrDefaultAsync(x => x.IdempotencyKey == idempotencyKey, cancellationToken);
         if (payment is null)
         {
+            // Orphan InProgress rows (no payment) can only appear from partial
+            // manual state or a failed claim outside the normal transaction.
+            // After a short stale window, expire the record so a retry can claim.
+            const int orphanStaleMinutes = 2;
+            if (existingRecord.CreatedAt.AddMinutes(orphanStaleMinutes) <= clock.UtcNow)
+            {
+                await unitOfWork.ExecuteWithRetryAsync(async token =>
+                {
+                    var orphan = await db.IdempotencyRecords.SingleOrDefaultAsync(
+                        x => x.Id == existingRecord.Id, token);
+                    if (orphan is not null && orphan.Status == IdempotencyStatus.InProgress)
+                    {
+                        orphan.ExpiresAt = clock.UtcNow;
+                        await db.SaveChangesAsync(token);
+                    }
+                }, cancellationToken);
+                throw new DomainException("IDEMPOTENCY_KEY_EXPIRED",
+                    "The idempotency window for this key has expired. Use a new Idempotency-Key.");
+            }
+
             throw new DomainException("IDEMPOTENCY_IN_PROGRESS",
                 "A payment with this Idempotency-Key is still being processed. Retry after it completes.");
         }
@@ -1621,6 +1641,59 @@ public sealed class FinanceService(
             await transaction.RollbackAsync(cancellationToken);
             throw;
         }
+    }
+
+    public async Task<bool> RepairInvoicePaidAmountAsync(Guid invoiceId, CancellationToken cancellationToken)
+    {
+        if (invoiceId == Guid.Empty)
+        {
+            throw new DomainException("INVOICE_NOT_FOUND", "Invoice not found.");
+        }
+
+        var tenantId = TenantScope.RequireTenant(tenantContext);
+        return await unitOfWork.ExecuteWithRetryAsync(async token =>
+        {
+            await using var transaction = await unitOfWork.BeginAsync(token);
+            await LockInvoicesAsync(tenantId, [invoiceId], token);
+            var invoice = await db.Invoices.SingleOrDefaultAsync(x => x.Id == invoiceId, token)
+                ?? throw new DomainException("INVOICE_NOT_FOUND", "Invoice not found.");
+            if (invoice.Status is InvoiceStatus.Draft or InvoiceStatus.Void)
+            {
+                await transaction.CommitAsync(token);
+                return false;
+            }
+
+            var derived = Money.Round(await db.PaymentAllocations.AsNoTracking()
+                .Where(x => x.InvoiceId == invoiceId)
+                .Join(db.Payments.AsNoTracking().Where(p =>
+                        p.Status == PaymentStatus.Completed || p.Status == PaymentStatus.Reversed),
+                    a => a.PaymentId, p => p.Id, (a, _) => a)
+                .SumAsync(a => a.Amount - a.ReversedAmount, token));
+            var expectedStatus = derived <= 0
+                ? InvoiceStatus.Issued
+                : derived < invoice.TotalAmount
+                    ? InvoiceStatus.PartiallyPaid
+                    : InvoiceStatus.Paid;
+            var cached = Money.Round(invoice.PaidAmount);
+            var statusBefore = invoice.Status;
+            if (cached == derived && statusBefore == expectedStatus)
+            {
+                await transaction.CommitAsync(token);
+                return false;
+            }
+
+            invoice.PaidAmount = derived;
+            invoice.Status = expectedStatus;
+            invoice.UpdatedAt = clock.UtcNow;
+            await audit.WriteAsync(tenantId, null, AuditActorType.System,
+                "invoice.paid_amount.drift_corrected", "Invoice", invoice.Id,
+                new { PaidAmount = cached, Status = statusBefore.ToString() },
+                new { PaidAmount = derived, Status = expectedStatus.ToString(), Source = "scheduled_repair" },
+                null, null, token);
+            await db.SaveChangesAsync(token);
+            await transaction.CommitAsync(token);
+            return true;
+        }, cancellationToken);
     }
 
     public async Task<WebhookProcessingResponse> ReconcilePaymentAttemptAsync(Guid attemptId, CancellationToken cancellationToken)

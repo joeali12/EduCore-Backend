@@ -11,6 +11,7 @@ public sealed class Worker(
     private readonly TimeSpan _idleDelay = TimeSpan.FromSeconds(
         Math.Clamp(configuration.GetValue("Worker:IdleSeconds", 5), 1, 60));
     private DateTimeOffset _nextPaymentSweepAt;
+    private DateTimeOffset _nextPaidAmountRepairAt;
     private DateTimeOffset _nextCleanupScheduleAt;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -28,6 +29,15 @@ public sealed class Worker(
                     var scheduled = await scheduler.SchedulePendingAsync(stoppingToken);
                     logger.LogInformation("Scheduled {Count} pending payment reconciliation checks.", scheduled);
                     _nextPaymentSweepAt = DateTimeOffset.UtcNow.AddMinutes(15);
+                }
+
+                if (DateTimeOffset.UtcNow >= _nextPaidAmountRepairAt)
+                {
+                    await using var repairScope = scopeFactory.CreateAsyncScope();
+                    var repair = repairScope.ServiceProvider.GetRequiredService<InvoicePaidAmountRepairScheduler>();
+                    var scheduled = await repair.ScheduleAsync(stoppingToken);
+                    logger.LogInformation("Scheduled {Count} invoice paid_amount repair jobs.", scheduled);
+                    _nextPaidAmountRepairAt = DateTimeOffset.UtcNow.AddHours(1);
                 }
 
                 if (DateTimeOffset.UtcNow >= _nextCleanupScheduleAt)
