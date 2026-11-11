@@ -25,6 +25,35 @@ Decisions and approvals live in `docs/decisions/`.
 Do **not** treat this repository as “production launched” until the cloud TLS
 edge and remaining external gates are proven.
 
+## Team collaboration (local for now)
+
+Collaborators (Frontend, Database, AI, Backend) work from **this GitHub repo**
+and run the stack **on each machine locally**. There is no shared cloud staging
+until a real domain + ACM/ALB exist.
+
+| Team | Where to look | Local expectation |
+| --- | --- | --- |
+| **Frontend** | `src/EduCore.Contracts`, OpenAPI (`/openapi/v1.json` in Development), `frontend-test/` | Call `http://localhost:8082`; session cookie `educore.sid` + CSRF header `X-CSRF-Token` on writes |
+| **Database** | EF migrations under `src/EduCore.Infrastructure/Persistence/Migrations`, `db/roles.sql`, `db/rls.sql` | Apply migrate then roles/RLS; app role is `educore_app` (no hard DELETE on `identity.users` / `identity.sessions`) |
+| **AI** | AI services + `Providers__*` in `.env.example` / appsettings | Use `Providers__Mode=Sandbox` or `Disabled` locally; Live needs a real OpenAI key later |
+| **Backend** | `src/`, `workers/`, `tests/` | Own API/worker behavior; keep CI/`dotnet test` green |
+
+**Shared local bring-up (every developer):**
+
+```bash
+git pull
+docker compose up -d postgres s3mock
+docker compose --profile setup run --rm migrate
+docker compose --profile setup run --rm --no-deps configure-db
+docker compose up --build -d
+curl --fail http://localhost:8082/health/ready
+```
+
+Optional HTTPS on the laptop: see `docs/operations/local-https-staging.md`
+(`https://localhost:8443`). Payments in Sandbox use `FakePaymentProvider` (no
+real charges). Prefer working from `main` after the readiness PR is merged, or
+coordinate on one agreed feature branch.
+
 ## Security (what the backend enforces)
 
 - **Auth:** BFF HttpOnly session cookie + CSRF (`X-CSRF-Token`); opaque session
