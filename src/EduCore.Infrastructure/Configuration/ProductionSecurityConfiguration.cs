@@ -1,3 +1,4 @@
+using EduCore.Infrastructure.Options;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Npgsql;
@@ -90,6 +91,38 @@ public static class ProductionSecurityConfiguration
         }
 
         EnsureAllowedHosts(configuration);
+        ValidateWebAuthnForEnvironment(configuration, environment, aspNetCoreEnvironment, dotnetEnvironment);
+    }
+
+    /// <summary>
+    /// Production must not allow WebAuthn bypass or synthetic authenticators.
+    /// </summary>
+    public static void ValidateWebAuthnForEnvironment(
+        IConfiguration configuration,
+        IHostEnvironment environment,
+        string? aspNetCoreEnvironment = null,
+        string? dotnetEnvironment = null)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(environment);
+
+        if (!RequiresProductionHardening(environment, aspNetCoreEnvironment, dotnetEnvironment))
+        {
+            return;
+        }
+
+        var webAuthn = configuration.GetSection(WebAuthnOptions.SectionName).Get<WebAuthnOptions>() ?? new WebAuthnOptions();
+        if (webAuthn.BypassForDevelopment)
+        {
+            throw new InvalidOperationException(
+                "Production rejects Auth:WebAuthn:BypassForDevelopment. Platform MFA must remain enabled.");
+        }
+
+        if (webAuthn.AllowTestAuthenticators)
+        {
+            throw new InvalidOperationException(
+                "Production rejects Auth:WebAuthn:AllowTestAuthenticators.");
+        }
     }
 
     public static void EnsureDatabaseSsl(string connectionString)
@@ -112,7 +145,7 @@ public static class ProductionSecurityConfiguration
         {
             throw new InvalidOperationException(
                 "Production PostgreSQL connections require SSL Mode=Require, VerifyCA, or VerifyFull " +
-                $"(ADR-002). Current SslMode={builder.SslMode}.");
+                $"(ADR-002). Documented production default is VerifyFull. Current SslMode={builder.SslMode}.");
         }
     }
 

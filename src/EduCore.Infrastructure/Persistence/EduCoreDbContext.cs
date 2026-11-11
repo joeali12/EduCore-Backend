@@ -34,6 +34,8 @@ public sealed class EduCoreDbContext(
     public DbSet<PlatformOperator> PlatformOperators => Set<PlatformOperator>();
     public DbSet<Membership> Memberships => Set<Membership>();
     public DbSet<Invitation> Invitations => Set<Invitation>();
+    public DbSet<WebAuthnCredential> WebAuthnCredentials => Set<WebAuthnCredential>();
+    public DbSet<WebAuthnChallenge> WebAuthnChallenges => Set<WebAuthnChallenge>();
     public DbSet<Student> Students => Set<Student>();
     public DbSet<Group> Groups => Set<Group>();
     public DbSet<Enrollment> Enrollments => Set<Enrollment>();
@@ -140,6 +142,31 @@ public sealed class EduCoreDbContext(
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
             e.Property(x => x.Notes).HasMaxLength(1000);
             e.HasIndex(x => x.UserId).IsUnique();
+        });
+
+        b.Entity<WebAuthnCredential>(e =>
+        {
+            e.ToTable("webauthn_credentials", "identity");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.CredentialId).IsRequired();
+            e.Property(x => x.PublicKey).IsRequired();
+            e.Property(x => x.Transports).HasMaxLength(200);
+            e.HasIndex(x => x.UserId);
+            e.HasIndex(x => x.CredentialId).IsUnique();
+        });
+
+        b.Entity<WebAuthnChallenge>(e =>
+        {
+            e.ToTable("webauthn_challenges", "identity");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Purpose).HasMaxLength(32).IsRequired();
+            e.Property(x => x.PendingTokenHash).HasMaxLength(64).IsRequired();
+            e.Property(x => x.OptionsJson).IsRequired();
+            e.Property(x => x.IpHash).HasMaxLength(64);
+            e.Property(x => x.UserAgentHash).HasMaxLength(64);
+            e.HasIndex(x => x.PendingTokenHash).IsUnique();
+            e.HasIndex(x => x.UserId);
+            e.HasIndex(x => x.ExpiresAt);
         });
 
         b.Entity<Membership>(e =>

@@ -181,19 +181,34 @@ public sealed class FileService(
     private void EnsureFileActorAllowed(FileObject file, bool requireCreator)
     {
         var userId = TenantScope.RequireUser(tenantContext);
-        // Owners receive UsersManage by default; secretaries do not. Until the
-        // owner decides on a broader group ACL, non-owners may only touch their
-        // own uploads.
-        var isOwnerCapability = tenantContext.Permissions.Contains(PermissionNames.UsersManage);
-        if (file.CreatedByUserId == userId || isOwnerCapability)
+        // Model B: creator always; FilesRead covers tenant peers for download
+        // (and complete); UsersManage remains a privileged fallback for owners
+        // or custom grants that omit FilesRead.
+        var canManageUsers = tenantContext.Permissions.Contains(PermissionNames.UsersManage);
+        var canReadFiles = tenantContext.Permissions.Contains(PermissionNames.FilesRead);
+        if (file.CreatedByUserId == userId)
+        {
+            return;
+        }
+
+        if (requireCreator)
+        {
+            if (canManageUsers || canReadFiles)
+            {
+                return;
+            }
+
+            throw new DomainException("FILE_ACCESS_DENIED",
+                "Only the uploader, a files reader, or a tenant owner may complete this upload.");
+        }
+
+        if (canReadFiles || canManageUsers)
         {
             return;
         }
 
         throw new DomainException("FILE_ACCESS_DENIED",
-            requireCreator
-                ? "Only the uploader or the tenant owner may complete this upload."
-                : "Only the uploader or the tenant owner may download this file.");
+            "Only the uploader or a principal with files.read may download this file.");
     }
 
     private static FileObjectResponse ToResponse(FileObject file) =>

@@ -15,9 +15,10 @@ using Npgsql;
 
 namespace EduCore.Infrastructure.Services;
 
-public sealed class AuthService(
+public sealed partial class AuthService(
     Persistence.EduCoreDbContext db,
     IOptions<AuthOptions> authOptions,
+    IOptions<WebAuthnOptions> webAuthnOptions,
     IClock clock,
     IPasswordService passwords,
     IOpaqueTokenService tokens,
@@ -26,11 +27,12 @@ public sealed class AuthService(
     IAuditWriter audit,
     ISubscriptionService subscriptions,
     ITenantContextAccessor tenantContext,
+    WebAuthnCeremony webAuthn,
     ILogger<AuthService> logger) : IAuthService
 {
     private readonly AuthOptions _options = authOptions.Value;
 
-    public async Task<AuthenticatedSession> LoginAsync(LoginRequest request, string? ip, string? userAgent, CancellationToken cancellationToken)
+    public async Task<LoginResult> LoginAsync(LoginRequest request, string? ip, string? userAgent, CancellationToken cancellationToken)
     {
         var emailAddress = NormalizeEmail(request.Email);
         var now = clock.UtcNow;
@@ -114,6 +116,13 @@ public sealed class AuthService(
                 throw new DomainException("NO_ACTIVE_MEMBERSHIP", "No active tenant membership exists for this account.");
             }
 
+            if (platformOperator is not null && !_webAuthnOptions.BypassForDevelopment)
+            {
+                var mfa = await BeginPlatformWebAuthnLoginAsync(user, request, ip, userAgent, cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                return mfa;
+            }
+
             if (activeMembership is not null)
             {
                 await SetDbTenantContextAsync(activeMembership.TenantId, cancellationToken);
@@ -132,7 +141,7 @@ public sealed class AuthService(
             // the transaction commits and clears those settings.
             var response = await BuildSessionResponseAsync(user, session, memberships, platformOperator is not null, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-            return new AuthenticatedSession(token, session.ExpiresAt, response);
+            return new LoginResult(false, null, false, new AuthenticatedSession(token, session.ExpiresAt, response));
         }
         catch
         {

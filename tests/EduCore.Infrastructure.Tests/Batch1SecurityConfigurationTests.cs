@@ -5,6 +5,7 @@ using EduCore.Api.Infrastructure;
 using EduCore.Application.Abstractions.Services;
 using EduCore.Contracts.Auth;
 using EduCore.Infrastructure.Configuration;
+using EduCore.Infrastructure.Options;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -54,6 +55,27 @@ public sealed class Batch1SecurityConfigurationTests
         var exception = Assert.Throws<InvalidOperationException>(
             () => ProductionSecurityConfiguration.EnsureAllowedHosts(configuration));
         Assert.Contains("AllowedHosts", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Production_webauthn_rejects_bypass_and_test_authenticators(bool bypass, bool allowTest)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [$"{WebAuthnOptions.SectionName}:{nameof(WebAuthnOptions.BypassForDevelopment)}"] = bypass.ToString(),
+                [$"{WebAuthnOptions.SectionName}:{nameof(WebAuthnOptions.AllowTestAuthenticators)}"] = allowTest.ToString()
+            })
+            .Build();
+
+        Assert.Throws<InvalidOperationException>(() =>
+            ProductionSecurityConfiguration.ValidateWebAuthnForEnvironment(
+                configuration,
+                new StubHostEnvironment(Environments.Production),
+                aspNetCoreEnvironment: Environments.Production,
+                dotnetEnvironment: Environments.Production));
     }
 
     [Fact]
@@ -145,7 +167,9 @@ public sealed class Batch1SecurityConfigurationTests
             .Select(property => property.Name)
             .OrderBy(name => name, StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(["ExpiresAt", "Session"], httpProperties);
+        Assert.Equal(
+            ["ExpiresAt", "MfaRequired", "MfaToken", "Session", "WebAuthnRegistrationRequired"],
+            httpProperties);
 
         var serverProperties = typeof(AuthenticatedSession)
             .GetProperties(BindingFlags.Instance | BindingFlags.Public)
@@ -208,6 +232,25 @@ public sealed class Batch1SecurityConfigurationTests
                 dotnetEnvironment: null));
 
         Assert.Contains("SSL Mode=Require, VerifyCA, or VerifyFull", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Production_env_example_documents_verify_full_as_default()
+    {
+        var envExample = File.ReadAllText(Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory, "..", "..", "..", "..", "..", ".env.example")));
+        Assert.Contains("SSL Mode=VerifyFull", envExample, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "Platform__ConnectionString=Host=<database-host>;Port=5432;Database=educore;Username=educore_app;Password=<runtime-password>;SSL Mode=Require",
+            envExample,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Production_accepts_verify_full_as_documented_default()
+    {
+        ProductionSecurityConfiguration.EnsureDatabaseSsl(
+            "Host=db;Username=u;Password=p;Database=educore;SSL Mode=VerifyFull");
     }
 
     [Fact]

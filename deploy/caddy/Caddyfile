@@ -1,0 +1,17 @@
+# Local HTTPS staging reverse proxy for EduCore.
+# Terminates TLS on :8443 and forwards to the API container on :8080.
+# Certificates are Caddy's local/internal CA (curl -k for smoke checks).
+
+{
+	# Local-only. Do not use this file for public internet exposure.
+	auto_https disable_redirects
+	local_certs
+}
+
+https://localhost:8443 {
+	reverse_proxy api:8080 {
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Forwarded-Host {host}
+		header_up X-Forwarded-For {remote_host}
+	}
+}

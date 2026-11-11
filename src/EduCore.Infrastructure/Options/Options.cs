@@ -29,6 +29,17 @@ public sealed class AuthOptions
     public string? PublicWebBaseUrl { get; set; }
 }
 
+public sealed class WebAuthnOptions
+{
+    public const string SectionName = "Auth:WebAuthn";
+    public string ServerDomain { get; set; } = "localhost";
+    public string ServerName { get; set; } = "EduCore";
+    public string[] Origins { get; set; } = ["http://localhost:5173", "https://localhost:8443"];
+    public int ChallengeMinutes { get; set; } = 5;
+    public bool BypassForDevelopment { get; set; }
+    public bool AllowTestAuthenticators { get; set; }
+}
+
 public sealed class RateLimitOptions
 {
     public const string SectionName = "RateLimit";

@@ -22,9 +22,28 @@ public sealed record AuthenticatedSession(
     DateTimeOffset ExpiresAt,
     SessionResponse Session);
 
+/// <summary>
+/// Password login outcome. Platform operators may receive <see cref="MfaRequired"/>
+/// instead of an immediate <see cref="Session"/>.
+/// </summary>
+public sealed record LoginResult(
+    bool MfaRequired,
+    string? MfaToken,
+    bool WebAuthnRegistrationRequired,
+    AuthenticatedSession? Session);
+
 public interface IAuthService
 {
-    Task<AuthenticatedSession> LoginAsync(LoginRequest request, string? ip, string? userAgent, CancellationToken cancellationToken);
+    Task<LoginResult> LoginAsync(LoginRequest request, string? ip, string? userAgent, CancellationToken cancellationToken);
+    Task<object> GetWebAuthnRegisterOptionsAsync(string mfaToken, CancellationToken cancellationToken);
+    Task CompleteWebAuthnRegisterAsync(string mfaToken, string attestationJson, CancellationToken cancellationToken);
+    Task<object> GetWebAuthnAssertOptionsAsync(string mfaToken, CancellationToken cancellationToken);
+    Task<AuthenticatedSession> CompleteWebAuthnAssertAsync(
+        string mfaToken,
+        string assertionJson,
+        string? ip,
+        string? userAgent,
+        CancellationToken cancellationToken);
     Task<SessionResponse?> ResolveSessionAsync(string sessionToken, CancellationToken cancellationToken);
     Task LogoutAsync(string sessionToken, CancellationToken cancellationToken);
     Task<AuthenticatedSession> SwitchTenantAsync(string sessionToken, Guid tenantId, CancellationToken cancellationToken);

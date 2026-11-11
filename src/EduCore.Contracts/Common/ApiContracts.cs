@@ -20,6 +20,7 @@ public static class PermissionNames
     public const string FinanceWrite = "finance.write";
     public const string ReportsRead = "reports.read";
     public const string FilesUpload = "files.upload";
+    public const string FilesRead = "files.read";
     public const string AiGenerate = "ai.generate";
     public const string UsersManage = "users.manage";
     public const string SettingsManage = "settings.manage";

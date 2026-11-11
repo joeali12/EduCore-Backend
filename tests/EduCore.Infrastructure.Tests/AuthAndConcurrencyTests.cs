@@ -137,8 +137,8 @@ public sealed class AuthAndConcurrencyTests(PostgresFixture postgres) : IAsyncLi
         await using var db = postgres.CreateAppContext(context);
         var service = CreateAuthService(db, context);
 
-        var login = await service.LoginAsync(new LoginRequest(email, password), "127.0.0.1", "integration-test",
-            CancellationToken.None);
+        var login = (await service.LoginAsync(new LoginRequest(email, password), "127.0.0.1", "integration-test",
+            CancellationToken.None)).Session!;
 
         Assert.Equal(tenantId, login.Session.ActiveTenantId);
         Assert.Equal("Integration Tenant", login.Session.ActiveTenantName);
@@ -524,8 +524,8 @@ public sealed class AuthAndConcurrencyTests(PostgresFixture postgres) : IAsyncLi
         var context = new TenantContext();
         await using var db = postgres.CreateAppContext(context);
         var service = CreateAuthService(db, context, clock: clock);
-        var login = await service.LoginAsync(new LoginRequest(email, password), "127.0.0.1", "test",
-            CancellationToken.None);
+        var login = (await service.LoginAsync(new LoginRequest(email, password), "127.0.0.1", "test",
+            CancellationToken.None)).Session!;
         // SessionMiddleware establishes the tenant on the open connection
         // before authenticated requests, including logout, run.
         await db.Database.OpenConnectionAsync();
@@ -639,8 +639,8 @@ public sealed class AuthAndConcurrencyTests(PostgresFixture postgres) : IAsyncLi
         await using var db = postgres.CreateAppContext(context);
         var service = CreateAuthService(db, context, clock: clock);
 
-        var login = await service.LoginAsync(new LoginRequest(email, password, tenantA), null, null,
-            CancellationToken.None);
+        var login = (await service.LoginAsync(new LoginRequest(email, password, tenantA), null, null,
+            CancellationToken.None)).Session!;
         clock.Advance(TimeSpan.FromMinutes(10));
         var switched = await service.SwitchTenantAsync(login.SessionToken, tenantB, CancellationToken.None);
 
@@ -695,13 +695,32 @@ public sealed class AuthAndConcurrencyTests(PostgresFixture postgres) : IAsyncLi
         TenantContext context,
         IEmailProvider? email = null,
         IClock? clock = null,
-        ISubscriptionService? subscription = null)
+        ISubscriptionService? subscription = null,
+        WebAuthnOptions? webAuthn = null)
     {
         var options = Microsoft.Extensions.Options.Options.Create(new AuthOptions());
-        return new AuthService(db, options, clock ?? postgres.Clock, new PasswordService(), new OpaqueTokenService(),
+        var webAuthnOptions = Microsoft.Extensions.Options.Options.Create(webAuthn ?? new WebAuthnOptions
+        {
+            BypassForDevelopment = true
+        });
+        return new AuthService(db, options, webAuthnOptions, clock ?? postgres.Clock, new PasswordService(), new OpaqueTokenService(),
             new PasswordPolicy(options), email ?? new RecordingEmailProvider(), new AuditWriter(db, postgres.Clock),
-            subscription ?? new AllowedSubscriptionService(), context, NullLogger<AuthService>.Instance);
+            subscription ?? new AllowedSubscriptionService(), context, CreateWebAuthnCeremony(webAuthnOptions),
+            NullLogger<AuthService>.Instance);
     }
+
+    private static WebAuthnCeremony CreateWebAuthnCeremony(
+        Microsoft.Extensions.Options.IOptions<WebAuthnOptions> webAuthnOptions) =>
+        new(CreateFido2(webAuthnOptions.Value), webAuthnOptions);
+
+    private static Fido2NetLib.IFido2 CreateFido2(WebAuthnOptions options) =>
+        new Fido2NetLib.Fido2(new Fido2NetLib.Fido2Configuration
+        {
+            ServerDomain = options.ServerDomain,
+            ServerName = options.ServerName,
+            Origins = options.Origins.ToHashSet(),
+            TimestampDriftTolerance = 300_000
+        });
 
     private async Task SeedPlanAsync(Guid tenantId, int maxStaff)
     {
