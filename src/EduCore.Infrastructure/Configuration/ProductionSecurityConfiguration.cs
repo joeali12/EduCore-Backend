@@ -23,14 +23,43 @@ public static class ProductionSecurityConfiguration
     ];
 
     /// <summary>
-    /// Production checks shared by API and worker processes.
+    /// Production hardening applies when the host environment is Production
+    /// or when either process environment variable names Production. Generic
+    /// hosts prefer <c>DOTNET_ENVIRONMENT</c>; web hosts prefer
+    /// <c>ASPNETCORE_ENVIRONMENT</c>. Either signal must fail closed.
     /// </summary>
-    public static void ValidateDatabaseForEnvironment(IConfiguration configuration, IHostEnvironment environment)
+    public static bool RequiresProductionHardening(
+        IHostEnvironment environment,
+        string? aspNetCoreEnvironment = null,
+        string? dotnetEnvironment = null)
+    {
+        ArgumentNullException.ThrowIfNull(environment);
+
+        if (environment.IsProduction())
+        {
+            return true;
+        }
+
+        aspNetCoreEnvironment ??= Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT");
+        dotnetEnvironment ??= Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT");
+        return IsProductionName(aspNetCoreEnvironment) || IsProductionName(dotnetEnvironment);
+    }
+
+    /// <summary>
+    /// Production checks shared by API and worker processes.
+    /// Optional environment-name overrides exist for tests; production callers
+    /// omit them so process environment variables are read.
+    /// </summary>
+    public static void ValidateDatabaseForEnvironment(
+        IConfiguration configuration,
+        IHostEnvironment environment,
+        string? aspNetCoreEnvironment = null,
+        string? dotnetEnvironment = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(environment);
 
-        if (!environment.IsProduction())
+        if (!RequiresProductionHardening(environment, aspNetCoreEnvironment, dotnetEnvironment))
         {
             return;
         }
@@ -46,12 +75,16 @@ public static class ProductionSecurityConfiguration
     /// <summary>
     /// Production checks for the public HTTP API host only.
     /// </summary>
-    public static void ValidateWebHostForEnvironment(IConfiguration configuration, IHostEnvironment environment)
+    public static void ValidateWebHostForEnvironment(
+        IConfiguration configuration,
+        IHostEnvironment environment,
+        string? aspNetCoreEnvironment = null,
+        string? dotnetEnvironment = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(environment);
 
-        if (!environment.IsProduction())
+        if (!RequiresProductionHardening(environment, aspNetCoreEnvironment, dotnetEnvironment))
         {
             return;
         }
@@ -96,4 +129,7 @@ public static class ProductionSecurityConfiguration
                 "Production requires an explicit AllowedHosts value. Wildcard '*' is not permitted.");
         }
     }
+
+    private static bool IsProductionName(string? name) =>
+        string.Equals(name, Environments.Production, StringComparison.OrdinalIgnoreCase);
 }

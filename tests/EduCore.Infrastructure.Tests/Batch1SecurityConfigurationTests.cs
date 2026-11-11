@@ -8,6 +8,8 @@ using EduCore.Infrastructure.Configuration;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
 using Xunit;
 
 namespace EduCore.Infrastructure.Tests;
@@ -152,5 +154,85 @@ public sealed class Batch1SecurityConfigurationTests
             .ToArray();
         Assert.Equal(["ExpiresAt", "Session", "SessionToken"], serverProperties);
         Assert.Equal("EduCore.Application", typeof(AuthenticatedSession).Assembly.GetName().Name);
+    }
+
+    [Fact]
+    public void Production_hardening_follows_host_environment_name()
+    {
+        Assert.True(ProductionSecurityConfiguration.RequiresProductionHardening(
+            new StubHostEnvironment(Environments.Production),
+            aspNetCoreEnvironment: Environments.Development,
+            dotnetEnvironment: Environments.Development));
+        Assert.False(ProductionSecurityConfiguration.RequiresProductionHardening(
+            new StubHostEnvironment(Environments.Development),
+            aspNetCoreEnvironment: Environments.Development,
+            dotnetEnvironment: Environments.Development));
+    }
+
+    [Fact]
+    public void Production_hardening_fails_closed_when_only_aspnetcore_environment_is_production()
+    {
+        // Worker hosts may keep IHostEnvironment as Development when only
+        // ASPNETCORE_ENVIRONMENT is set to Production (common .env template).
+        Assert.True(ProductionSecurityConfiguration.RequiresProductionHardening(
+            new StubHostEnvironment(Environments.Development),
+            aspNetCoreEnvironment: Environments.Production,
+            dotnetEnvironment: null));
+    }
+
+    [Fact]
+    public void Production_hardening_fails_closed_when_only_dotnet_environment_is_production()
+    {
+        Assert.True(ProductionSecurityConfiguration.RequiresProductionHardening(
+            new StubHostEnvironment(Environments.Development),
+            aspNetCoreEnvironment: null,
+            dotnetEnvironment: Environments.Production));
+    }
+
+    [Fact]
+    public void Worker_style_startup_enforces_ssl_when_aspnetcore_environment_is_production()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Platform:ConnectionString"] =
+                    "Host=db;Username=u;Password=p;Database=educore;SSL Mode=Prefer"
+            })
+            .Build();
+
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            ProductionSecurityConfiguration.ValidateDatabaseForEnvironment(
+                configuration,
+                new StubHostEnvironment(Environments.Development),
+                aspNetCoreEnvironment: Environments.Production,
+                dotnetEnvironment: null));
+
+        Assert.Contains("SSL Mode=Require, VerifyCA, or VerifyFull", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Development_host_skips_ssl_guard_when_both_environment_signals_are_development()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Platform:ConnectionString"] =
+                    "Host=db;Username=u;Password=p;Database=educore;SSL Mode=Prefer"
+            })
+            .Build();
+
+        ProductionSecurityConfiguration.ValidateDatabaseForEnvironment(
+            configuration,
+            new StubHostEnvironment(Environments.Development),
+            aspNetCoreEnvironment: Environments.Development,
+            dotnetEnvironment: Environments.Development);
+    }
+
+    private sealed class StubHostEnvironment(string environmentName) : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = environmentName;
+        public string ApplicationName { get; set; } = "EduCore.Tests";
+        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
     }
 }
