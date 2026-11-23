@@ -24,6 +24,7 @@ public static class DependencyInjection
         services.Configure<AuthOptions>(configuration.GetSection(AuthOptions.SectionName));
         services.Configure<PlatformOptions>(configuration.GetSection(PlatformOptions.SectionName));
         services.Configure<ProviderOptions>(configuration.GetSection(ProviderOptions.SectionName));
+        services.Configure<AiServiceOptions>(configuration.GetSection(AiServiceOptions.SectionName));
         services.Configure<FileOptions>(configuration.GetSection(FileOptions.SectionName));
         services.Configure<RetentionOptions>(configuration.GetSection(RetentionOptions.SectionName));
 
@@ -86,12 +87,29 @@ public static class DependencyInjection
         services.AddHttpClient("whatsapp", client => client.Timeout = TimeSpan.FromSeconds(30));
         services.AddHttpClient("openai", client => client.Timeout = TimeSpan.FromSeconds(120));
 
+        var aiServiceOptions = configuration.GetSection(AiServiceOptions.SectionName).Get<AiServiceOptions>() ?? new AiServiceOptions();
+        services.AddHttpClient("ai-service", client =>
+        {
+            client.BaseAddress = new Uri(aiServiceOptions.BaseUrl.TrimEnd('/') + "/");
+            client.Timeout = TimeSpan.FromSeconds(Math.Clamp(aiServiceOptions.TimeoutSeconds, 10, 300));
+            client.DefaultRequestHeaders.Add("Accept", "application/json");
+        });
+
         AddProviders(services, configuration);
         return services;
     }
 
     private static void AddProviders(IServiceCollection services, IConfiguration configuration)
     {
+        var aiServiceOptions = configuration.GetSection(AiServiceOptions.SectionName).Get<AiServiceOptions>() ?? new AiServiceOptions();
+        if (aiServiceOptions.Enabled)
+        {
+            // The external AI service takes precedence over the in-process
+            // OpenAI/disabled providers when explicitly enabled.
+            services.AddSingleton<IAiProvider, HttpAiProvider>();
+            return;
+        }
+
         var providerOptions = configuration.GetSection(ProviderOptions.SectionName).Get<ProviderOptions>() ?? new ProviderOptions();
         var mode = providerOptions.Mode.Trim().ToLowerInvariant();
         if (mode is not ("disabled" or "sandbox" or "live"))

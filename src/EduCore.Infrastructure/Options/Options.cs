@@ -130,6 +130,14 @@ public sealed class OpenAiOptions
     public decimal OutputCostPerMillionUsd { get; set; }
 }
 
+public sealed class AiServiceOptions
+{
+    public const string SectionName = "AiService";
+    public string BaseUrl { get; set; } = "http://localhost:8000";
+    public int TimeoutSeconds { get; set; } = 60;
+    public bool Enabled { get; set; }
+}
+
 public sealed class FileOptions
 {
     public const string SectionName = "Files";
