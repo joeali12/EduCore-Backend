@@ -1,0 +1,293 @@
+using System.Text.Json;
+using EduCore.Application.Abstractions;
+using EduCore.Application.Common;
+using EduCore.Application.Abstractions.Providers;
+using EduCore.Application.Abstractions.Services;
+using EduCore.Contracts.Common;
+using EduCore.Contracts.Learning;
+using EduCore.Domain.Academic;
+using EduCore.Domain.Common;
+using EduCore.Domain.Exams;
+using EduCore.Domain.Learning;
+using EduCore.Domain.Platform;
+using Microsoft.EntityFrameworkCore;
+
+namespace EduCore.Infrastructure.Services;
+
+public sealed class AiService(
+    Persistence.EduCoreDbContext db,
+    ITenantContextAccessor tenantContext,
+    IAuditWriter audit,
+    IOutboxWriter outbox,
+    IBackgroundJobQueue jobs,
+    IUnitOfWork unitOfWork,
+    AiQuotaService quota,
+    IAiProvider aiProvider,
+    IClock clock) : IAiService
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    public async Task<AiJobResponse> QueueExamAsync(CreateAiExamRequest request, CancellationToken cancellationToken)
+    {
+        if (!aiProvider.IsConfigured)
+        {
+            throw new ProviderNotConfiguredException("OpenAI");
+        }
+        if (string.IsNullOrWhiteSpace(request.Subject) || string.IsNullOrWhiteSpace(request.Topic))
+        {
+            throw new DomainException("INVALID_AI_REQUEST", "Subject and topic are required.");
+        }
+        if (request.QuestionCount is < 1 or > 50)
+        {
+            throw new DomainException("INVALID_AI_REQUEST", "Question count must be between 1 and 50.");
+        }
+        if (request.TotalMarks <= 0)
+        {
+            throw new DomainException("INVALID_AI_REQUEST", "Total marks must be greater than zero.");
+        }
+
+        // Reject recognizable student/guardian identifiers before an AI job is
+        // persisted or any provider is contacted.
+        AiInputPrivacy.EnsureAllowed(request.Subject, request.Topic, request.Instructions);
+
+        var group = await db.Groups.AsNoTracking().SingleOrDefaultAsync(x => x.Id == request.GroupId, cancellationToken)
+            ?? throw new DomainException("GROUP_NOT_FOUND", "Group not found.");
+        if (group.Status != GroupStatus.Active)
+        {
+            throw new DomainException("GROUP_NOT_ACTIVE", "AI drafts can only be generated for active groups.");
+        }
+
+        var tenantId = TenantScope.RequireTenant(tenantContext);
+        var userId = TenantScope.RequireUser(tenantContext);
+        var now = clock.UtcNow;
+        await using var transaction = await unitOfWork.BeginAsync(cancellationToken);
+        try
+        {
+            // Quota reservation and job insertion share one transaction so
+            // concurrent queue requests cannot exceed the monthly limit.
+            await quota.EnsureAvailableAsync(cancellationToken);
+
+            var job = new AiJob
+            {
+                TenantId = tenantId,
+                JobType = "ExamGeneration",
+                Status = AiJobStatus.Queued,
+                InputJson = JsonSerializer.Serialize(new
+                {
+                    groupId = group.Id,
+                    request.Subject,
+                    request.Topic,
+                    request.QuestionCount,
+                    request.TotalMarks,
+                    request.Instructions
+                }, JsonOptions),
+                RequestedByUserId = userId,
+                RetentionDeleteAfter = now.AddDays(30),
+                CreatedAt = now,
+                UpdatedAt = now
+            };
+            db.AiJobs.Add(job);
+            await db.SaveChangesAsync(cancellationToken);
+            await jobs.EnqueueAsync(tenantId, "ai.exam.generate", new { aiJobId = job.Id },
+                null, $"ai.exam.generate:{job.Id}", cancellationToken);
+            await audit.WriteAsync(tenantId, userId, AuditActorType.User, "ai.exam.queued", "AiJob", job.Id,
+                null, new { request.Subject, request.Topic, request.QuestionCount }, null, null, cancellationToken);
+            await outbox.EnqueueAsync(tenantId, "AiExamQueued", "AiJob", job.Id, new { job.Id }, cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return ToResponse(job);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
+        }
+    }
+
+    public async Task<AiJobResponse> GetJobAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var job = await db.AiJobs.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
+            ?? throw new DomainException("AI_JOB_NOT_FOUND", "AI job not found.");
+        return ToResponse(job);
+    }
+
+    public async Task<PagedResult<AiJobResponse>> ListJobsAsync(string? cursor, int limit, CancellationToken cancellationToken)
+    {
+        limit = Math.Clamp(limit, 1, 100);
+        var page = PageCursor.Decode(cursor);
+        var query = db.AiJobs.AsNoTracking();
+        if (page is { } p)
+        {
+            query = query.Where(x => x.CreatedAt < p.CreatedAt || (x.CreatedAt == p.CreatedAt && x.Id.CompareTo(p.Id) < 0));
+        }
+
+        var rows = await query.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id).Take(limit + 1).ToListAsync(cancellationToken);
+        var hasMore = rows.Count > limit;
+        var jobsPage = rows.Take(limit).ToList();
+        var next = hasMore && jobsPage.Count > 0 ? PageCursor.Encode(jobsPage[^1].CreatedAt, jobsPage[^1].Id) : null;
+        return new PagedResult<AiJobResponse>(jobsPage.Select(ToResponse).ToList(), next);
+    }
+
+    public async Task<AiJobResponse> ReviewAsync(Guid id, ReviewAiJobRequest request, CancellationToken cancellationToken)
+    {
+        if (request.Approve)
+        {
+            RequireApprovalPermission();
+        }
+
+        var userId = TenantScope.RequireUser(tenantContext);
+        var tenantId = TenantScope.RequireTenant(tenantContext);
+        var now = clock.UtcNow;
+        await using var transaction = await unitOfWork.BeginAsync(cancellationToken);
+        try
+        {
+            // A review is a terminal state transition. Serialize reviews per job so
+            // only one approval/rejection can create an exam or write audit records.
+            await LockAiReviewAsync(tenantId, id, cancellationToken);
+            var job = await db.AiJobs.SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
+                ?? throw new DomainException("AI_JOB_NOT_FOUND", "AI job not found.");
+            if (job.Status is AiJobStatus.Approved or AiJobStatus.Rejected)
+            {
+                throw new DomainException("AI_JOB_ALREADY_REVIEWED", "This AI draft has already been reviewed.");
+            }
+            if (job.Status != AiJobStatus.Completed)
+            {
+                throw new DomainException("AI_JOB_NOT_READY", "Only a completed AI draft can be reviewed.");
+            }
+
+            var input = JsonDocument.Parse(job.InputJson).RootElement;
+            var examId = input.TryGetProperty("examId", out var examIdElement) && examIdElement.TryGetGuid(out var linkedExamId)
+                ? linkedExamId
+                : (Guid?)null;
+
+            if (examId is { } idValue)
+            {
+                // Share the exam approval lock with ExamService so AI review and
+                // direct exam approval cannot race on the same draft.
+                await LockExamApprovalAsync(tenantId, idValue, cancellationToken);
+            }
+
+            Exam? exam = null;
+            if (examId is { } idValueToLoad)
+            {
+                exam = await db.Exams.SingleOrDefaultAsync(x => x.Id == idValueToLoad, cancellationToken);
+
+                // Direct ExamService approval takes the same exam-approval lock
+                // but does not touch the AI job. After waiting for that lock the
+                // job snapshot can still say Completed while the exam is already
+                // approved. Re-check the locked exam so a second ExamApproved
+                // event is never emitted.
+                if (exam is not null && exam.Status != ExamStatus.Draft)
+                {
+                    throw new DomainException("AI_EXAM_ALREADY_APPROVED",
+                        "The linked exam has already been approved or archived outside this AI review.");
+                }
+            }
+
+            if (request.Approve)
+            {
+                var output = AiExamOutputParser.Parse(job.OutputJson ?? "{}");
+                if (exam is null)
+                {
+                    var groupId = input.GetProperty("groupId").GetGuid();
+                    exam = new Exam
+                    {
+                        TenantId = job.TenantId,
+                        GroupId = groupId,
+                        Title = output.Title,
+                        Instructions = output.Instructions,
+                        Source = ExamSource.Ai,
+                        AiJobId = job.Id,
+                        CreatedByUserId = userId,
+                        CreatedAt = now,
+                        UpdatedAt = now
+                    };
+                    db.Exams.Add(exam);
+
+                    var sortOrder = 1;
+                    foreach (var question in output.Questions)
+                    {
+                        db.ExamQuestions.Add(new ExamQuestion
+                        {
+                            TenantId = job.TenantId,
+                            ExamId = exam.Id,
+                            SortOrder = sortOrder++,
+                            Text = question.Text,
+                            Marks = Money.Round(question.Marks),
+                            AnswerKey = question.AnswerKey,
+                            CreatedAt = now,
+                            UpdatedAt = now
+                        });
+                    }
+                }
+
+                var questions = await db.ExamQuestions.Where(x => x.ExamId == exam.Id).ToListAsync(cancellationToken);
+                if (questions.Count == 0)
+                {
+                    throw new DomainException("AI_OUTPUT_INVALID", "The AI draft has no questions to approve.");
+                }
+
+                exam.TotalMarks = Money.Round(questions.Sum(x => x.Marks));
+                exam.Status = ExamStatus.Approved;
+                exam.ApprovedAt = now;
+                exam.ApprovedByUserId = userId;
+                job.Status = AiJobStatus.Approved;
+                job.ApprovedByUserId = userId;
+                job.ReviewedAt = now;
+
+                await audit.WriteAsync(job.TenantId, userId, AuditActorType.User, "ai.exam.approved", "AiJob", job.Id,
+                    null, new { ExamId = exam.Id, job.Model, job.CostUsd }, null, null, cancellationToken);
+                await outbox.EnqueueAsync(job.TenantId, "ExamApproved", "Exam", exam.Id,
+                    new { exam.Id, exam.Title, Source = "Ai" }, cancellationToken);
+            }
+            else
+            {
+                job.Status = AiJobStatus.Rejected;
+                job.ApprovedByUserId = userId;
+                job.ReviewedAt = now;
+                if (exam is not null && exam.Status == ExamStatus.Draft)
+                {
+                    exam.Status = ExamStatus.Archived;
+                }
+
+                await audit.WriteAsync(job.TenantId, userId, AuditActorType.User, "ai.exam.rejected", "AiJob", job.Id,
+                    null, new { request.Notes }, null, null, cancellationToken);
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return ToResponse(job);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
+        }
+    }
+
+    private void RequireApprovalPermission()
+    {
+        // See ExamService: platform-operator identity never substitutes for the
+        // tenant's exams.approve permission.
+        if (!tenantContext.HasPermission(PermissionNames.ExamsApprove))
+        {
+            throw new DomainException("EXAM_APPROVAL_FORBIDDEN", "Teacher approval permission is required to approve an AI-generated exam.");
+        }
+    }
+
+    private async Task LockAiReviewAsync(Guid tenantId, Guid jobId, CancellationToken cancellationToken) =>
+        await db.Database.ExecuteSqlRawAsync(
+            "SELECT pg_advisory_xact_lock(hashtextextended({0}, 0))",
+            [$"ai-review:{tenantId:N}:{jobId:N}"],
+            cancellationToken);
+
+    private async Task LockExamApprovalAsync(Guid tenantId, Guid examId, CancellationToken cancellationToken) =>
+        await db.Database.ExecuteSqlRawAsync(
+            "SELECT pg_advisory_xact_lock(hashtextextended({0}, 0))",
+            [$"exam-approval:{tenantId:N}:{examId:N}"],
+            cancellationToken);
+
+    private static AiJobResponse ToResponse(AiJob job) =>
+        new(job.Id, job.JobType, job.Status.ToString(), job.OutputJson, job.Model,
+            job.PromptTokens, job.CompletionTokens, job.CostUsd, job.Error, job.CreatedAt, job.ReviewedAt);
+}

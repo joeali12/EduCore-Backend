@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/EduCore.Api/EduCore.Api.csproj" />
+    <Project Path="src/EduCore.Application/EduCore.Application.csproj" />
+    <Project Path="src/EduCore.Contracts/EduCore.Contracts.csproj" />
+    <Project Path="src/EduCore.Domain/EduCore.Domain.csproj" />
+    <Project Path="src/EduCore.Infrastructure/EduCore.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/workers/">
+    <Project Path="workers/EduCore.Worker/EduCore.Worker.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/EduCore.Infrastructure.Tests/EduCore.Infrastructure.Tests.csproj" />
+  </Folder>
+</Solution>

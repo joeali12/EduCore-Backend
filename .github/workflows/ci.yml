@@ -1,0 +1,54 @@
+name: build
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: educore
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: educore_test_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d educore"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.403"
+
+      - name: Restore
+        run: dotnet restore EduCore.slnx
+
+      - name: Build
+        run: dotnet build EduCore.slnx --configuration Release --no-restore
+
+      - name: Integration tests
+        env:
+          # Shared Actions PostgreSQL 17 service. Tests use one PostgresCollection
+          # fixture (plus an advisory lock) so MigrateAsync / roles / RLS run once;
+          # do not point this at a shared non-disposable database.
+          # Local developers with Docker leave EDUCORE_TEST_PG_ADMIN unset
+          # and use Testcontainers instead.
+          EDUCORE_TEST_PG_ADMIN: Host=127.0.0.1;Port=5432;Database=educore;Username=postgres;Password=educore_test_only
+        run: dotnet test EduCore.slnx --configuration Release --no-build --no-restore --logger "trx;LogFileName=educore-integration-tests.trx"

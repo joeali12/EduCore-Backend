@@ -1,0 +1,78 @@
+using EduCore.Domain.Common;
+
+namespace EduCore.Domain.Identity;
+
+public sealed class User : GlobalEntity
+{
+    public string Email { get; set; } = string.Empty;
+    public string NormalizedEmail { get; set; } = string.Empty;
+    public string? PasswordHash { get; set; }
+    public string FullName { get; set; } = string.Empty;
+    public string? Phone { get; set; }
+    public UserStatus Status { get; set; } = UserStatus.Pending;
+    public bool EmailConfirmed { get; set; }
+    public DateTimeOffset? LastLoginAt { get; set; }
+    public DateTimeOffset? DisabledAt { get; set; }
+    public int FailedLoginCount { get; set; }
+    public DateTimeOffset? LockoutEndsAt { get; set; }
+}
+
+public sealed class Session : GlobalEntity
+{
+    public Guid UserId { get; set; }
+    public string TokenHash { get; set; } = string.Empty;
+    public Guid? ActiveTenantId { get; set; }
+    public int PermissionsVersion { get; set; }
+    public DateTimeOffset LastSeenAt { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset IdleExpiresAt { get; set; }
+    public DateTimeOffset? RevokedAt { get; set; }
+    public string? IpHash { get; set; }
+    public string? UserAgentHash { get; set; }
+}
+
+public sealed class PasswordResetToken : GlobalEntity
+{
+    public Guid UserId { get; set; }
+    public string TokenHash { get; set; } = string.Empty;
+    public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset? UsedAt { get; set; }
+}
+
+public sealed class EmailVerificationToken : GlobalEntity
+{
+    public Guid UserId { get; set; }
+    public string TokenHash { get; set; } = string.Empty;
+    public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset? UsedAt { get; set; }
+}
+
+public sealed class PlatformOperator : GlobalEntity
+{
+    public Guid UserId { get; set; }
+    public PlatformOperatorStatus Status { get; set; } = PlatformOperatorStatus.Active;
+    public string? Notes { get; set; }
+}
+
+public sealed class Membership : TenantEntity
+{
+    public Guid UserId { get; set; }
+    public MembershipRole Role { get; set; }
+    public MembershipStatus Status { get; set; } = MembershipStatus.Invited;
+    public int PermissionsVersion { get; set; } = 1;
+    public List<string> Permissions { get; set; } = [];
+    public DateTimeOffset? AcceptedAt { get; set; }
+}
+
+public sealed class Invitation : TenantEntity
+{
+    public string Email { get; set; } = string.Empty;
+    public string NormalizedEmail { get; set; } = string.Empty;
+    public string TokenHash { get; set; } = string.Empty;
+    public MembershipRole Role { get; set; } = MembershipRole.Secretary;
+    public List<string> Permissions { get; set; } = [];
+    public InvitationStatus Status { get; set; } = InvitationStatus.Pending;
+    public DateTimeOffset ExpiresAt { get; set; }
+    public Guid InvitedByUserId { get; set; }
+    public DateTimeOffset? AcceptedAt { get; set; }
+}
