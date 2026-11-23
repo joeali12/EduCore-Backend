@@ -220,7 +220,9 @@ public static class AuthEndpoints
                 WebAuthnMfaTokenRequest request,
                 IAuthService auth,
                 CancellationToken cancellationToken) =>
-            Results.Ok(await auth.GetWebAuthnRegisterOptionsAsync(request.MfaToken, cancellationToken)))
+            Results.Content(
+                await auth.GetWebAuthnRegisterOptionsAsync(request.MfaToken, cancellationToken),
+                "application/json"))
             .AllowPublic()
             .RequireRateLimiting("login")
             .WithSummary("Begin WebAuthn registration for a pending platform-operator login.");
@@ -241,7 +243,9 @@ public static class AuthEndpoints
                 WebAuthnMfaTokenRequest request,
                 IAuthService auth,
                 CancellationToken cancellationToken) =>
-            Results.Ok(await auth.GetWebAuthnAssertOptionsAsync(request.MfaToken, cancellationToken)))
+            Results.Content(
+                await auth.GetWebAuthnAssertOptionsAsync(request.MfaToken, cancellationToken),
+                "application/json"))
             .AllowPublic()
             .RequireRateLimiting("login")
             .WithSummary("Begin WebAuthn assertion for a pending platform-operator login.");

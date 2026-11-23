@@ -14,7 +14,7 @@ public sealed partial class AuthService
 {
     private readonly WebAuthnOptions _webAuthnOptions = webAuthnOptions.Value;
 
-    public async Task<object> GetWebAuthnRegisterOptionsAsync(string mfaToken, CancellationToken cancellationToken)
+    public async Task<string> GetWebAuthnRegisterOptionsAsync(string mfaToken, CancellationToken cancellationToken)
     {
         var (challenge, user) = await LoadActiveMfaChallengeAsync(mfaToken, cancellationToken);
         if (await HasActiveCredentialAsync(user.Id, cancellationToken))
@@ -35,7 +35,7 @@ public sealed partial class AuthService
         challenge.OptionsJson = webAuthn.SerializeOptions(options);
         challenge.UpdatedAt = clock.UtcNow;
         await db.SaveChangesAsync(cancellationToken);
-        return options;
+        return challenge.OptionsJson;
     }
 
     public async Task CompleteWebAuthnRegisterAsync(string mfaToken, string attestationJson, CancellationToken cancellationToken)
@@ -81,7 +81,7 @@ public sealed partial class AuthService
         await db.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task<object> GetWebAuthnAssertOptionsAsync(string mfaToken, CancellationToken cancellationToken)
+    public async Task<string> GetWebAuthnAssertOptionsAsync(string mfaToken, CancellationToken cancellationToken)
     {
         var (challenge, user) = await LoadActiveMfaChallengeAsync(mfaToken, cancellationToken);
         var credentials = await db.WebAuthnCredentials.IgnoreQueryFilters()
@@ -104,7 +104,7 @@ public sealed partial class AuthService
         challenge.OptionsJson = webAuthn.SerializeOptions(options);
         challenge.UpdatedAt = clock.UtcNow;
         await db.SaveChangesAsync(cancellationToken);
-        return options;
+        return challenge.OptionsJson;
     }
 
     public async Task<AuthenticatedSession> CompleteWebAuthnAssertAsync(

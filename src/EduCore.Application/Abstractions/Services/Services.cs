@@ -35,9 +35,11 @@ public sealed record LoginResult(
 public interface IAuthService
 {
     Task<LoginResult> LoginAsync(LoginRequest request, string? ip, string? userAgent, CancellationToken cancellationToken);
-    Task<object> GetWebAuthnRegisterOptionsAsync(string mfaToken, CancellationToken cancellationToken);
+    /// <summary>Returns Fido2 CredentialCreateOptions JSON (base64url) for the browser.</summary>
+    Task<string> GetWebAuthnRegisterOptionsAsync(string mfaToken, CancellationToken cancellationToken);
     Task CompleteWebAuthnRegisterAsync(string mfaToken, string attestationJson, CancellationToken cancellationToken);
-    Task<object> GetWebAuthnAssertOptionsAsync(string mfaToken, CancellationToken cancellationToken);
+    /// <summary>Returns Fido2 AssertionOptions JSON (base64url) for the browser.</summary>
+    Task<string> GetWebAuthnAssertOptionsAsync(string mfaToken, CancellationToken cancellationToken);
     Task<AuthenticatedSession> CompleteWebAuthnAssertAsync(
         string mfaToken,
         string assertionJson,

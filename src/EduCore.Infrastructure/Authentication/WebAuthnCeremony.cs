@@ -7,13 +7,16 @@ using Microsoft.Extensions.DependencyInjection;
 using EduCore.Infrastructure.Options;
 using Fido2NetLib;
 using Fido2NetLib.Objects;
+using Fido2NetLib.Serialization;
 using Microsoft.Extensions.Options;
 
 namespace EduCore.Infrastructure.Authentication;
 
 public sealed class WebAuthnCeremony(IFido2 fido2, IOptions<WebAuthnOptions> options)
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    // Test-authenticator payloads only. Real Fido2 options/responses use
+    // ToJson/FromJson / FidoModelSerializerContext (base64url + enum handling).
+    private static readonly JsonSerializerOptions TestPayloadJsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
@@ -63,9 +66,8 @@ public sealed class WebAuthnCeremony(IFido2 fido2, IOptions<WebAuthnOptions> opt
             };
         }
 
-        var attestation = JsonSerializer.Deserialize<AuthenticatorAttestationRawResponse>(attestationJson, JsonOptions)
-            ?? throw new DomainException("WEBAUTHN_INVALID", "Registration response is invalid.");
-        var originalOptions = JsonSerializer.Deserialize<CredentialCreateOptions>(optionsJson, JsonOptions)
+        var attestation = DeserializeAttestation(attestationJson);
+        var originalOptions = CredentialCreateOptions.FromJson(optionsJson)
             ?? throw new DomainException("WEBAUTHN_INVALID", "Registration options are invalid.");
 
         return await fido2.MakeNewCredentialAsync(new MakeNewCredentialParams
@@ -113,9 +115,11 @@ public sealed class WebAuthnCeremony(IFido2 fido2, IOptions<WebAuthnOptions> opt
             return new VerifyAssertionResult { SignCount = testPayload.SignCount };
         }
 
-        var assertion = JsonSerializer.Deserialize<AuthenticatorAssertionRawResponse>(assertionJson, JsonOptions)
+        var assertion = JsonSerializer.Deserialize(
+                assertionJson,
+                FidoModelSerializerContext.Default.AuthenticatorAssertionRawResponse)
             ?? throw new DomainException("WEBAUTHN_INVALID", "Assertion response is invalid.");
-        var originalOptions = JsonSerializer.Deserialize<AssertionOptions>(optionsJson, JsonOptions)
+        var originalOptions = AssertionOptions.FromJson(optionsJson)
             ?? throw new DomainException("WEBAUTHN_INVALID", "Assertion options are invalid.");
 
         return await fido2.MakeAssertionAsync(new MakeAssertionParams
@@ -131,7 +135,9 @@ public sealed class WebAuthnCeremony(IFido2 fido2, IOptions<WebAuthnOptions> opt
 
     public static byte[] NewChallenge() => RandomNumberGenerator.GetBytes(32);
 
-    public string SerializeOptions<T>(T value) => JsonSerializer.Serialize(value, JsonOptions);
+    public string SerializeOptions(CredentialCreateOptions value) => value.ToJson();
+
+    public string SerializeOptions(AssertionOptions value) => value.ToJson();
 
     public void EnsureTestAuthenticatorsAllowed()
     {
@@ -145,7 +151,7 @@ public sealed class WebAuthnCeremony(IFido2 fido2, IOptions<WebAuthnOptions> opt
     {
         try
         {
-            payload = JsonSerializer.Deserialize<TestAuthenticatorPayload>(json, JsonOptions)
+            payload = JsonSerializer.Deserialize<TestAuthenticatorPayload>(json, TestPayloadJsonOptions)
                 ?? new TestAuthenticatorPayload(false, string.Empty, string.Empty, 0);
             return payload.Test;
         }
@@ -153,6 +159,21 @@ public sealed class WebAuthnCeremony(IFido2 fido2, IOptions<WebAuthnOptions> opt
         {
             payload = new TestAuthenticatorPayload(false, string.Empty, string.Empty, 0);
             return false;
+        }
+    }
+
+    private static AuthenticatorAttestationRawResponse DeserializeAttestation(string attestationJson)
+    {
+        // Attestation is not on FidoModelSerializerContext; property-level
+        // Base64UrlConverter attributes still apply with the default options.
+        try
+        {
+            return JsonSerializer.Deserialize<AuthenticatorAttestationRawResponse>(attestationJson)
+                ?? throw new DomainException("WEBAUTHN_INVALID", "Registration response is invalid.");
+        }
+        catch (JsonException)
+        {
+            throw new DomainException("WEBAUTHN_INVALID", "Registration response is invalid.");
         }
     }
 
