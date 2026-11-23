@@ -164,8 +164,10 @@ public sealed class WebAuthnCeremony(IFido2 fido2, IOptions<WebAuthnOptions> opt
 
     private static AuthenticatorAttestationRawResponse DeserializeAttestation(string attestationJson)
     {
-        // Attestation is not on FidoModelSerializerContext; property-level
-        // Base64UrlConverter attributes still apply with the default options.
+        // Not present on FidoModelSerializerContext (unlike assertion). Reflection
+        // STJ still honors the type's [JsonPropertyName] / Base64UrlConverter /
+        // PublicKeyCredentialType converter, so browser camelCase + base64url
+        // payloads deserialize without a custom naming policy.
         try
         {
             return JsonSerializer.Deserialize<AuthenticatorAttestationRawResponse>(attestationJson)

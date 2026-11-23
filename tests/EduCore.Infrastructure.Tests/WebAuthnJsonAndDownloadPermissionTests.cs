@@ -121,6 +121,21 @@ public sealed class WebAuthnJsonAndDownloadPermissionTests
     }
 
     [Fact]
+    public void Attestation_json_deserializes_browser_shaped_camelCase_payload()
+    {
+        // AuthenticatorAttestationRawResponse is not on FidoModelSerializerContext;
+        // default STJ still works via [JsonPropertyName]/[JsonConverter] attributes.
+        var json = """
+            {"id":"YWJj","rawId":"YWJj","type":"public-key","response":{"attestationObject":"YWJj","clientDataJSON":"YWJj","transports":[]},"clientExtensionResults":{}}
+            """;
+        var attestation = System.Text.Json.JsonSerializer.Deserialize<Fido2NetLib.AuthenticatorAttestationRawResponse>(json);
+        Assert.NotNull(attestation);
+        Assert.Equal("YWJj", attestation!.Id);
+        Assert.Equal(new byte[] { 0x61, 0x62, 0x63 }, attestation.RawId);
+        Assert.Equal(Fido2NetLib.Objects.PublicKeyCredentialType.PublicKey, attestation.Type);
+    }
+
+    [Fact]
     public void Production_example_webauthn_server_domain_is_registrable_suffix_of_app_origin()
     {
         var appsettingsPath = Path.GetFullPath(Path.Combine(
