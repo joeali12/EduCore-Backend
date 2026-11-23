@@ -136,6 +136,7 @@ public sealed class AiServiceOptions
     public string BaseUrl { get; set; } = "http://localhost:8000";
     public int TimeoutSeconds { get; set; } = 60;
     public bool Enabled { get; set; }
+    public string? InternalApiKey { get; set; }
 }
 
 public sealed class FileOptions

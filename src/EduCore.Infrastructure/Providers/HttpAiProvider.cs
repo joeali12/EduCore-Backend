@@ -28,6 +28,10 @@ public sealed class HttpAiProvider(
         timeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(_options.TimeoutSeconds, 10, 300)));
 
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "/api/ai/exams/generate");
+        if (!string.IsNullOrWhiteSpace(_options.InternalApiKey))
+        {
+            httpRequest.Headers.Add("X-Internal-API-Key", _options.InternalApiKey);
+        }
         httpRequest.Content = JsonContent.Create(new
         {
             subject = request.Subject,
@@ -52,7 +56,11 @@ public sealed class HttpAiProvider(
                 var root = document.RootElement;
                 if (root.ValueKind == JsonValueKind.Object)
                 {
-                    if (root.TryGetProperty("code", out var codeElement) && codeElement.ValueKind == JsonValueKind.String)
+                    if (root.TryGetProperty("error_code", out var errorCodeElement) && errorCodeElement.ValueKind == JsonValueKind.String)
+                    {
+                        code = errorCodeElement.GetString();
+                    }
+                    else if (root.TryGetProperty("code", out var codeElement) && codeElement.ValueKind == JsonValueKind.String)
                     {
                         code = codeElement.GetString();
                     }
