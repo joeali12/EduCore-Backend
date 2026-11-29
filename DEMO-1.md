@@ -35,7 +35,7 @@ Config (compose): `Auth__JwtEnabled`, `Auth__AccessSecret`, `Auth__RefreshTokenM
 - Bearer token → `/auth/session` **200** → logout → access **401**, refresh **400**
 
 **Integration handoff for FE + DB:** [`demos/share/`](demos/share/)  
-(UI demo HTML + zip, `SHARE-WITH-TEAM.md`, `HANDOFF-DATABASE.md`, integration README).  
+(`README.md` + UI demo HTML/zip + `HANDOFF-DATABASE.md`).  
 New frontend integrates against `src/EduCore.Contracts` + `src/EduCore.Api/Features/` + auth above — no in-repo frontend harness.
 
 **AI** is part of this backend (S2S / providers / quota); see AI sections below.
