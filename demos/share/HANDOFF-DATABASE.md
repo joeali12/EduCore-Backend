@@ -110,7 +110,6 @@
 ## 7) رسالة جاهزة للإرسال
 
 ```
-السلام عليكم تيم الداتابيس،
 
 فرع العمل: last-demo
 https://github.com/joeali12/EduCore-Backend/tree/last-demo
