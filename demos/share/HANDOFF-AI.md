@@ -78,7 +78,6 @@ Harness محلي: `scripts/demo_book_quiz_hint.py` في AI-Final.
 ## رسالة جاهزة للإرسال
 
 ```
-السلام عليكم تيم الـ AI،
 
 باك إند الشغل على فرع: last-demo
 https://github.com/joeali12/EduCore-Backend/tree/last-demo
