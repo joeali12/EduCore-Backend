@@ -4,6 +4,7 @@ namespace EduCore.Domain.Learning;
 
 public sealed class AiJob : TenantEntity
 {
+    public Guid? GroupId { get; set; }
     public string JobType { get; set; } = "ExamGeneration";
     public AiJobStatus Status { get; set; } = AiJobStatus.Queued;
     public string InputJson { get; set; } = "{}";
@@ -29,6 +30,7 @@ public sealed class FileObject : TenantEntity
     public string? Checksum { get; set; }
     public FileStatus Status { get; set; } = FileStatus.Pending;
     public Guid CreatedByUserId { get; set; }
+    public Guid? GroupId { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }
 }
 

@@ -12,6 +12,8 @@ public static class PermissionCatalog
     public static readonly IReadOnlyList<string> Tenant =
     [
         PermissionNames.StudentsRead,
+        PermissionNames.StudentsRosterRead,
+        PermissionNames.StudentsParentsRead,
         PermissionNames.StudentsWrite,
         PermissionNames.GroupsRead,
         PermissionNames.GroupsWrite,
@@ -26,6 +28,10 @@ public static class PermissionCatalog
         PermissionNames.ReportsRead,
         PermissionNames.FilesUpload,
         PermissionNames.FilesRead,
+        PermissionNames.ContentRead,
+        PermissionNames.ContentWrite,
+        PermissionNames.AlertsRead,
+        PermissionNames.AlertsWrite,
         PermissionNames.AiGenerate,
         PermissionNames.UsersManage,
         PermissionNames.SettingsManage,
@@ -46,22 +52,57 @@ public static class PermissionCatalog
         MembershipRole.Owner => Tenant,
         MembershipRole.Secretary =>
         [
-            PermissionNames.StudentsRead,
-            PermissionNames.StudentsWrite,
+            PermissionNames.FinanceRead,
+            PermissionNames.FinanceWrite,
+            PermissionNames.ReportsRead,
+            PermissionNames.NotificationsSend,
+            PermissionNames.AlertsRead
+        ],
+        MembershipRole.Teacher =>
+        [
             PermissionNames.GroupsRead,
+            PermissionNames.StudentsRosterRead,
             PermissionNames.AttendanceRead,
             PermissionNames.AttendanceWrite,
             PermissionNames.ExamsRead,
             PermissionNames.ExamsWrite,
             PermissionNames.ExamsGrade,
-            PermissionNames.FilesUpload,
+            PermissionNames.ExamsApprove,
             PermissionNames.FilesRead,
-            PermissionNames.AiGenerate
+            PermissionNames.ContentRead,
+            PermissionNames.AlertsRead,
+            PermissionNames.AlertsWrite
         ],
         _ => []
     };
 
-    public static bool IsKnown(string permission) => Tenant.Contains(permission, StringComparer.Ordinal);
+    public static IReadOnlyList<string> AllowedForRole(MembershipRole role) => role switch
+    {
+        MembershipRole.Owner => Tenant,
+        MembershipRole.Secretary => ForRole(MembershipRole.Secretary),
+        MembershipRole.Teacher =>
+        [
+            PermissionNames.GroupsRead,
+            PermissionNames.StudentsRosterRead,
+            PermissionNames.StudentsParentsRead,
+            PermissionNames.AttendanceRead,
+            PermissionNames.AttendanceWrite,
+            PermissionNames.ExamsRead,
+            PermissionNames.ExamsWrite,
+            PermissionNames.ExamsGrade,
+            PermissionNames.ExamsApprove,
+            PermissionNames.FilesUpload,
+            PermissionNames.FilesRead,
+            PermissionNames.ContentRead,
+            PermissionNames.ContentWrite,
+            PermissionNames.NotificationsSend,
+            PermissionNames.AlertsRead,
+            PermissionNames.AlertsWrite
+        ],
+        _ => []
+    };
+
+    public static bool IsKnown(string permission) => All.Contains(permission, StringComparer.Ordinal);
 
     /// <summary>
     /// Normalize an explicitly supplied permission list. A null list means
@@ -77,11 +118,12 @@ public static class PermissionCatalog
         }
 
         var requested = permissions.Distinct(StringComparer.Ordinal).ToList();
-        var unknown = requested.Where(x => !IsKnown(x)).ToList();
+        var allowed = AllowedForRole(role);
+        var unknown = requested.Where(x => !IsKnown(x) || !allowed.Contains(x, StringComparer.Ordinal)).ToList();
         if (unknown.Count > 0)
         {
             throw new DomainException("INVALID_PERMISSION",
-                $"Unknown permission(s): {string.Join(", ", unknown)}.");
+                $"Permission(s) are unknown or not allowed for the {role} role: {string.Join(", ", unknown)}.");
         }
 
         return requested;

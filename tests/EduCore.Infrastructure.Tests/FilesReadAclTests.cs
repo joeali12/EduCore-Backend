@@ -74,9 +74,9 @@ public sealed class FilesReadAclTests(PostgresFixture postgres) : IAsyncLifetime
     }
 
     [Fact]
-    public void Secretary_role_defaults_include_files_read()
+    public void Secretary_role_defaults_exclude_content_file_access()
     {
-        Assert.Contains(PermissionNames.FilesRead, PermissionCatalog.ForRole(MembershipRole.Secretary));
+        Assert.DoesNotContain(PermissionNames.FilesRead, PermissionCatalog.ForRole(MembershipRole.Secretary));
         Assert.Contains(PermissionNames.FilesRead, PermissionCatalog.Tenant);
     }
 

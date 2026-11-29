@@ -42,6 +42,9 @@ public sealed class EduCoreDbContext(
     public DbSet<Group> Groups => Set<Group>();
     public DbSet<Enrollment> Enrollments => Set<Enrollment>();
     public DbSet<ClassSession> ClassSessions => Set<ClassSession>();
+    public DbSet<GroupAnnouncement> GroupAnnouncements => Set<GroupAnnouncement>();
+    public DbSet<GroupAssignment> GroupAssignments => Set<GroupAssignment>();
+    public DbSet<GroupOperationalSignal> GroupOperationalSignals => Set<GroupOperationalSignal>();
     public DbSet<AttendanceRecord> AttendanceRecords => Set<AttendanceRecord>();
     public DbSet<Exam> Exams => Set<Exam>();
     public DbSet<ExamQuestion> ExamQuestions => Set<ExamQuestion>();
@@ -200,7 +203,7 @@ public sealed class EduCoreDbContext(
             e.Property(x => x.Role).HasConversion<string>().HasMaxLength(32);
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
             e.Property(x => x.Permissions).HasColumnType("jsonb");
-            e.HasIndex(x => new { x.TenantId, x.UserId }).IsUnique();
+            e.HasAlternateKey(x => new { x.TenantId, x.UserId });
             e.HasIndex(x => new { x.TenantId, x.Id }).IsUnique();
             e.HasIndex(x => new { x.TenantId, x.Status });
             e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
@@ -282,8 +285,14 @@ public sealed class EduCoreDbContext(
             e.Property(x => x.MonthlyFee).HasPrecision(18, 2);
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
             e.Property(x => x.AcademicYear).HasMaxLength(40).IsRequired();
+            e.Property(x => x.ScheduleDays).HasColumnType("text[]").HasDefaultValueSql("ARRAY[]::text[]").IsRequired();
             e.HasAlternateKey(x => new { x.TenantId, x.Id });
             e.HasIndex(x => new { x.TenantId, x.Status, x.Name });
+            e.HasIndex(x => new { x.TenantId, x.TeacherId, x.Status });
+            e.HasOne<Membership>().WithMany()
+                .HasForeignKey(x => new { x.TenantId, x.TeacherId })
+                .HasPrincipalKey(x => new { x.TenantId, x.UserId })
+                .OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Cascade);
         });
 
@@ -318,6 +327,49 @@ public sealed class EduCoreDbContext(
                 .HasForeignKey(x => new { x.TenantId, x.GroupId })
                 .HasPrincipalKey(x => new { x.TenantId, x.Id })
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<GroupAnnouncement>(e =>
+        {
+            e.ToTable("group_announcements", "academic");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Title).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Body).HasMaxLength(8000).IsRequired();
+            e.HasIndex(x => new { x.TenantId, x.GroupId, x.PublishedAt });
+            e.HasOne<Group>().WithMany().HasForeignKey(x => new { x.TenantId, x.GroupId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<GroupAssignment>(e =>
+        {
+            e.ToTable("group_assignments", "academic");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Title).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Instructions).HasMaxLength(4000);
+            e.HasIndex(x => new { x.TenantId, x.GroupId, x.DueOn });
+            e.HasOne<Group>().WithMany().HasForeignKey(x => new { x.TenantId, x.GroupId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<FileObject>().WithMany().HasForeignKey(x => new { x.TenantId, x.AttachmentFileId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Exam>().WithMany().HasForeignKey(x => new { x.TenantId, x.LinkedExamId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<GroupOperationalSignal>(e =>
+        {
+            e.ToTable("group_operational_signals", "academic");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.SignalType).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Severity).HasMaxLength(20).IsRequired();
+            e.Property(x => x.Title).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Detail).HasMaxLength(4000);
+            e.Property(x => x.SuggestedMessage).HasMaxLength(4000);
+            e.HasIndex(x => new { x.TenantId, x.GroupId, x.CreatedAt });
+            e.HasIndex(x => new { x.TenantId, x.StudentId, x.ResolvedAt });
+            e.HasOne<Group>().WithMany().HasForeignKey(x => new { x.TenantId, x.GroupId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Student>().WithMany().HasForeignKey(x => new { x.TenantId, x.StudentId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
         });
     }
 
@@ -718,8 +770,13 @@ public sealed class EduCoreDbContext(
             e.Property(x => x.CostUsd).HasPrecision(18, 6);
             e.Property(x => x.Error).HasMaxLength(4000);
             e.HasAlternateKey(x => new { x.TenantId, x.Id });
+            e.HasIndex(x => new { x.TenantId, x.GroupId, x.CreatedAt });
             e.HasIndex(x => new { x.TenantId, x.Status, x.CreatedAt });
             e.HasIndex(x => new { x.TenantId, x.RetentionDeleteAfter });
+            e.HasOne<Group>().WithMany()
+                .HasForeignKey(x => new { x.TenantId, x.GroupId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id })
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<FileObject>(e =>
@@ -734,6 +791,11 @@ public sealed class EduCoreDbContext(
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
             e.HasIndex(x => new { x.TenantId, x.Bucket, x.ObjectKey }).IsUnique();
             e.HasAlternateKey(x => new { x.TenantId, x.Id });
+            e.HasIndex(x => new { x.TenantId, x.GroupId });
+            e.HasOne<Group>().WithMany()
+                .HasForeignKey(x => new { x.TenantId, x.GroupId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id })
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<VideoAsset>(e =>
@@ -889,6 +951,9 @@ public sealed class EduCoreDbContext(
         b.Entity<Group>().HasQueryFilter(e => e.TenantId == CurrentTenant);
         b.Entity<Enrollment>().HasQueryFilter(e => e.TenantId == CurrentTenant);
         b.Entity<ClassSession>().HasQueryFilter(e => e.TenantId == CurrentTenant);
+        b.Entity<GroupAnnouncement>().HasQueryFilter(e => e.TenantId == CurrentTenant);
+        b.Entity<GroupAssignment>().HasQueryFilter(e => e.TenantId == CurrentTenant);
+        b.Entity<GroupOperationalSignal>().HasQueryFilter(e => e.TenantId == CurrentTenant);
         b.Entity<AttendanceRecord>().HasQueryFilter(e => e.TenantId == CurrentTenant);
         b.Entity<Exam>().HasQueryFilter(e => e.TenantId == CurrentTenant);
         b.Entity<ExamQuestion>().HasQueryFilter(e => e.TenantId == CurrentTenant);

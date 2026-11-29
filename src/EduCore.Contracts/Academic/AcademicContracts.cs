@@ -40,7 +40,10 @@ public sealed record GroupResponse(
     int? Capacity,
     string Status,
     string AcademicYear,
-    int ActiveEnrollments);
+    int ActiveEnrollments,
+    Guid? TeacherId,
+    IReadOnlyList<string> ScheduleDays,
+    TimeOnly? ScheduleTime);
 
 public sealed record CreateGroupRequest(
     string Name,
@@ -48,7 +51,55 @@ public sealed record CreateGroupRequest(
     string? Subject,
     decimal MonthlyFee,
     int? Capacity,
-    string AcademicYear);
+    string AcademicYear,
+    Guid? TeacherId = null,
+    IReadOnlyList<string>? ScheduleDays = null,
+    TimeOnly? ScheduleTime = null);
+
+public sealed record AssignGroupTeacherRequest(Guid? TeacherId);
+
+public sealed record UpdateGroupScheduleRequest(IReadOnlyList<string> Days, TimeOnly? Time);
+
+public sealed record GroupAnnouncementResponse(Guid Id, Guid GroupId, string Title, string Body, DateTimeOffset PublishedAt);
+
+public sealed record CreateGroupAnnouncementRequest(string Title, string Body, DateTimeOffset? PublishedAt = null);
+
+public sealed record GroupAssignmentResponse(
+    Guid Id,
+    Guid GroupId,
+    string Title,
+    string? Instructions,
+    DateOnly? DueOn,
+    Guid? AttachmentFileId,
+    Guid? LinkedExamId,
+    DateTimeOffset CreatedAt);
+
+public sealed record CreateGroupAssignmentRequest(
+    string Title,
+    string? Instructions,
+    DateOnly? DueOn,
+    Guid? AttachmentFileId,
+    Guid? LinkedExamId);
+
+public sealed record GroupOperationalSignalResponse(
+    Guid Id,
+    Guid GroupId,
+    Guid? StudentId,
+    string SignalType,
+    string Severity,
+    string Title,
+    string? Detail,
+    string? SuggestedMessage,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? ResolvedAt);
+
+public sealed record CreateGroupOperationalSignalRequest(
+    Guid? StudentId,
+    string SignalType,
+    string Severity,
+    string Title,
+    string? Detail,
+    string? SuggestedMessage);
 
 public sealed record EnrollmentRequest(Guid StudentId);
 

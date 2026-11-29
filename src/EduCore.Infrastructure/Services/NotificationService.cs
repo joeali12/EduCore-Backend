@@ -2,6 +2,7 @@ using EduCore.Application.Abstractions;
 using EduCore.Application.Common;
 using EduCore.Application.Abstractions.Services;
 using EduCore.Contracts.Learning;
+using EduCore.Contracts.Common;
 using EduCore.Domain.Common;
 using EduCore.Domain.Notifications;
 using EduCore.Domain.Platform;
@@ -37,6 +38,25 @@ public sealed class NotificationService(
 
         var tenantId = TenantScope.RequireTenant(tenantContext);
         var userId = TenantScope.RequireUser(tenantContext);
+        var isTeacherMember = await TeacherScope.IsTeacherAsync(db, tenantContext, cancellationToken);
+        var isSecretary = await TeacherScope.HasRoleAsync(db, tenantContext, MembershipRole.Secretary, cancellationToken);
+        if ((isTeacherMember || isSecretary) && (request.StudentId is null || request.OperationalSignalId is null))
+        {
+            throw new DomainException("FORBIDDEN", "Teacher and secretary messages to families must be sent from a student-linked operational alert.");
+        }
+        if (request.OperationalSignalId is { } signalId)
+        {
+            var signal = await db.GroupOperationalSignals.SingleOrDefaultAsync(x => x.Id == signalId, cancellationToken)
+                ?? throw new DomainException("OPERATIONAL_SIGNAL_NOT_FOUND", "Operational signal not found.");
+            if (signal.StudentId != request.StudentId)
+            {
+                throw new DomainException("SIGNAL_STUDENT_MISMATCH", "The message student must match the selected operational signal.");
+            }
+            if (isTeacherMember)
+            {
+                await TeacherScope.EnsureGroupAccessAsync(db, tenantContext, signal.GroupId, cancellationToken);
+            }
+        }
         var now = clock.UtcNow;
         await using var transaction = await unitOfWork.BeginAsync(cancellationToken);
         try
@@ -47,7 +67,12 @@ public sealed class NotificationService(
             }
             if (request.StudentId is { } studentId)
             {
-                var student = await db.Students.SingleOrDefaultAsync(x => x.Id == studentId, cancellationToken)
+                if (isTeacherMember && !tenantContext.HasPermission(PermissionNames.StudentsParentsRead))
+                {
+                    throw new DomainException("FORBIDDEN", "The students.parents.read permission is required to message a guardian.");
+                }
+                var student = await TeacherScope.Students(db, tenantContext)
+                    .SingleOrDefaultAsync(x => x.Id == studentId, cancellationToken)
                     ?? throw new DomainException("STUDENT_NOT_FOUND", "Student not found.");
                 var optedIn = await db.CommunicationPreferences.AnyAsync(x =>
                     x.StudentId == studentId && x.Channel == channel && x.OptIn, cancellationToken);
@@ -103,7 +128,8 @@ public sealed class NotificationService(
 
     public async Task<IReadOnlyList<CommunicationPreferenceResponse>> ListPreferencesAsync(Guid studentId, CancellationToken cancellationToken)
     {
-        _ = await db.Students.AsNoTracking().SingleOrDefaultAsync(x => x.Id == studentId, cancellationToken)
+        _ = await TeacherScope.Students(db, tenantContext).AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == studentId, cancellationToken)
             ?? throw new DomainException("STUDENT_NOT_FOUND", "Student not found.");
         var preferences = await db.CommunicationPreferences.AsNoTracking()
             .Where(x => x.StudentId == studentId)

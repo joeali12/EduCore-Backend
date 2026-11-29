@@ -40,7 +40,8 @@ public sealed class ExamService(
             throw new DomainException("INVALID_EXAM_TITLE", "Exam title is required.");
         }
 
-        var group = await db.Groups.AsNoTracking().SingleOrDefaultAsync(x => x.Id == request.GroupId, cancellationToken)
+        var group = await TeacherScope.Groups(db, tenantContext).AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == request.GroupId, cancellationToken)
             ?? throw new DomainException("GROUP_NOT_FOUND", "Group not found.");
         if (group.Status != GroupStatus.Active)
         {
@@ -182,7 +183,7 @@ public sealed class ExamService(
 
     public async Task<ExamResponse> GetAsync(Guid id, CancellationToken cancellationToken)
     {
-        var exam = await db.Exams.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
+        var exam = await ScopedExams().AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
             ?? throw new DomainException("EXAM_NOT_FOUND", "Exam not found.");
         var questions = await db.ExamQuestions.AsNoTracking()
             .Where(x => x.ExamId == id)
@@ -195,7 +196,7 @@ public sealed class ExamService(
     {
         limit = Math.Clamp(limit, 1, 100);
         var page = PageCursor.Decode(cursor);
-        var query = db.Exams.AsNoTracking().Where(x => x.Status != ExamStatus.Archived);
+        var query = ScopedExams().AsNoTracking().Where(x => x.Status != ExamStatus.Archived);
         if (page is { } p)
         {
             query = query.Where(x => x.CreatedAt < p.CreatedAt || (x.CreatedAt == p.CreatedAt && x.Id.CompareTo(p.Id) < 0));
@@ -230,7 +231,7 @@ public sealed class ExamService(
             // Serialize concurrent approvals so a draft cannot be approved twice and
             // the audit/outbox records are written exactly once.
             await LockExamApprovalAsync(tenantId, id, cancellationToken);
-            var exam = await db.Exams.SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
+            var exam = await ScopedExams().SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
                 ?? throw new DomainException("EXAM_NOT_FOUND", "Exam not found.");
             if (exam.Status != ExamStatus.Draft)
             {
@@ -296,7 +297,7 @@ public sealed class ExamService(
 
     public async Task<IReadOnlyList<ExamMarkResponse>> GradeAsync(Guid id, GradeExamRequest request, CancellationToken cancellationToken)
     {
-        var exam = await db.Exams.SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
+        var exam = await ScopedExams().SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
             ?? throw new DomainException("EXAM_NOT_FOUND", "Exam not found.");
         if (exam.Status is not (ExamStatus.Approved or ExamStatus.Published))
         {
@@ -387,7 +388,7 @@ public sealed class ExamService(
 
     public async Task<ExamPrintResponse> CreatePrintAssignmentsAsync(Guid id, CancellationToken cancellationToken)
     {
-        var exam = await db.Exams.SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
+        var exam = await ScopedExams().SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
             ?? throw new DomainException("EXAM_NOT_FOUND", "Exam not found.");
         if (exam.Status is not (ExamStatus.Approved or ExamStatus.Published))
         {
@@ -531,7 +532,7 @@ public sealed class ExamService(
 
     public async Task<byte[]> ExportDocxAsync(Guid id, CancellationToken cancellationToken)
     {
-        var exam = await db.Exams.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
+        var exam = await ScopedExams().AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
             ?? throw new DomainException("EXAM_NOT_FOUND", "Exam not found.");
         if (exam.Status is not (ExamStatus.Approved or ExamStatus.Published))
         {
@@ -589,4 +590,6 @@ public sealed class ExamService(
                 .ToList());
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private IQueryable<Exam> ScopedExams() => TeacherScope.Exams(db, tenantContext);
 }

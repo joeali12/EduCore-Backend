@@ -18,6 +18,80 @@ internal static class TenantScope
         context.UserId ?? throw new DomainException("AUTHENTICATION_REQUIRED", "An authenticated user is required.");
 }
 
+internal static class TeacherScope
+{
+    public static bool CanReadParents(ITenantContextAccessor context) =>
+        context.HasPermission(EduCore.Contracts.Common.PermissionNames.StudentsRead) ||
+        context.HasPermission(EduCore.Contracts.Common.PermissionNames.StudentsParentsRead);
+
+    public static IQueryable<EduCore.Domain.Academic.Group> Groups(
+        EduCoreDbContext db,
+        ITenantContextAccessor context)
+    {
+        var userId = context.UserId ?? Guid.Empty;
+        var isTeacher = db.Memberships.Any(m => m.UserId == userId &&
+            m.Role == MembershipRole.Teacher && m.Status == MembershipStatus.Active);
+        return db.Groups.Where(group => !isTeacher || group.TeacherId == userId);
+    }
+
+    public static IQueryable<EduCore.Domain.Academic.Student> Students(
+        EduCoreDbContext db,
+        ITenantContextAccessor context)
+    {
+        var userId = context.UserId ?? Guid.Empty;
+        var isTeacher = db.Memberships.Any(m => m.UserId == userId &&
+            m.Role == MembershipRole.Teacher && m.Status == MembershipStatus.Active);
+        return db.Students.Where(student => !isTeacher || db.Enrollments.Any(enrollment =>
+            enrollment.StudentId == student.Id && enrollment.Status == EnrollmentStatus.Active &&
+            db.Groups.Any(group => group.Id == enrollment.GroupId && group.TeacherId == userId)));
+    }
+
+    public static IQueryable<EduCore.Domain.Exams.Exam> Exams(
+        EduCoreDbContext db,
+        ITenantContextAccessor context) =>
+        db.Exams.Where(exam => Groups(db, context).Any(group => group.Id == exam.GroupId));
+
+    public static async Task<bool> IsTeacherAsync(
+        EduCoreDbContext db,
+        ITenantContextAccessor context,
+        CancellationToken cancellationToken) =>
+        context.UserId is { } userId && await db.Memberships.AnyAsync(m =>
+            m.UserId == userId && m.Role == MembershipRole.Teacher && m.Status == MembershipStatus.Active,
+            cancellationToken);
+
+    public static async Task<bool> HasRoleAsync(
+        EduCoreDbContext db,
+        ITenantContextAccessor context,
+        MembershipRole role,
+        CancellationToken cancellationToken) =>
+        context.UserId is { } userId && await db.Memberships.AnyAsync(m =>
+            m.UserId == userId && m.Role == role && m.Status == MembershipStatus.Active,
+            cancellationToken);
+
+    public static async Task RequireOwnerAsync(
+        EduCoreDbContext db,
+        ITenantContextAccessor context,
+        CancellationToken cancellationToken)
+    {
+        if (!await HasRoleAsync(db, context, MembershipRole.Owner, cancellationToken))
+        {
+            throw new DomainException("OWNER_REQUIRED", "Only an active tenant owner can perform this action.");
+        }
+    }
+
+    public static async Task EnsureGroupAccessAsync(
+        EduCoreDbContext db,
+        ITenantContextAccessor context,
+        Guid groupId,
+        CancellationToken cancellationToken)
+    {
+        if (!await Groups(db, context).AnyAsync(group => group.Id == groupId, cancellationToken))
+        {
+            throw new DomainException("GROUP_NOT_FOUND", "Group not found.");
+        }
+    }
+}
+
 internal readonly record struct PageCursor(DateTimeOffset CreatedAt, Guid Id)
 {
     public static string? Encode(DateTimeOffset createdAt, Guid id) =>

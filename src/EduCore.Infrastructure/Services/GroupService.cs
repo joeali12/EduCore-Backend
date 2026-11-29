@@ -21,7 +21,7 @@ public sealed class GroupService(
     {
         limit = Math.Clamp(limit, 1, 100);
         var page = PageCursor.Decode(cursor);
-        var query = db.Groups.AsNoTracking().Where(x => x.Status != GroupStatus.Archived);
+        var query = TeacherScope.Groups(db, tenantContext).AsNoTracking().Where(x => x.Status != GroupStatus.Archived);
         if (page is { } p)
         {
             query = query.Where(x => x.CreatedAt < p.CreatedAt || (x.CreatedAt == p.CreatedAt && x.Id.CompareTo(p.Id) < 0));
@@ -38,7 +38,7 @@ public sealed class GroupService(
 
     public async Task<GroupResponse> GetAsync(Guid id, CancellationToken cancellationToken)
     {
-        var group = await db.Groups.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
+        var group = await TeacherScope.Groups(db, tenantContext).AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
             ?? throw new DomainException("GROUP_NOT_FOUND", "Group not found.");
         var counts = await ActiveEnrollmentCountsAsync([id], cancellationToken);
         return ToResponse(group, counts.GetValueOrDefault(id));
@@ -46,6 +46,7 @@ public sealed class GroupService(
 
     public async Task<GroupResponse> CreateAsync(CreateGroupRequest request, CancellationToken cancellationToken)
     {
+        await TeacherScope.RequireOwnerAsync(db, tenantContext, cancellationToken);
         if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Trim().Length > 200)
         {
             throw new DomainException("INVALID_GROUP_NAME", "Group name is required and must be at most 200 characters.");
@@ -65,6 +66,11 @@ public sealed class GroupService(
 
         var tenantId = TenantScope.RequireTenant(tenantContext);
         var userId = TenantScope.RequireUser(tenantContext);
+        var schedule = ValidateSchedule(request.ScheduleDays ?? [], request.ScheduleTime);
+        if (request.TeacherId is { } teacherId)
+        {
+            await EnsureTeacherAssignmentAllowedAsync(tenantId, teacherId, cancellationToken);
+        }
         var group = new Group
         {
             TenantId = tenantId,
@@ -74,6 +80,9 @@ public sealed class GroupService(
             MonthlyFee = Money.Round(request.MonthlyFee),
             Capacity = request.Capacity,
             AcademicYear = request.AcademicYear.Trim(),
+            TeacherId = request.TeacherId,
+            ScheduleDays = schedule,
+            ScheduleTime = request.ScheduleTime,
             CreatedByUserId = userId
         };
 
@@ -95,8 +104,74 @@ public sealed class GroupService(
         }
     }
 
+    public async Task<GroupResponse> AssignTeacherAsync(Guid groupId, Guid? teacherId, CancellationToken cancellationToken)
+    {
+        await EnsureOwnerManageAsync(cancellationToken);
+        var group = await db.Groups.SingleOrDefaultAsync(x => x.Id == groupId, cancellationToken)
+            ?? throw new DomainException("GROUP_NOT_FOUND", "Group not found.");
+        if (teacherId is { } assignedTeacherId)
+        {
+            await EnsureTeacherAssignmentAllowedAsync(group.TenantId, assignedTeacherId, cancellationToken);
+        }
+
+        var oldTeacherId = group.TeacherId;
+        group.TeacherId = teacherId;
+        await audit.WriteAsync(group.TenantId, tenantContext.UserId, AuditActorType.User, "group.teacher_assigned", "Group", group.Id,
+            new { TeacherId = oldTeacherId }, new { TeacherId = group.TeacherId }, null, null, cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        var counts = await ActiveEnrollmentCountsAsync([group.Id], cancellationToken);
+        return ToResponse(group, counts.GetValueOrDefault(group.Id));
+    }
+
+    public async Task<GroupResponse> UpdateScheduleAsync(Guid groupId, UpdateGroupScheduleRequest request, CancellationToken cancellationToken)
+    {
+        await EnsureOwnerManageAsync(cancellationToken);
+        var group = await db.Groups.SingleOrDefaultAsync(x => x.Id == groupId, cancellationToken)
+            ?? throw new DomainException("GROUP_NOT_FOUND", "Group not found.");
+        var days = ValidateSchedule(request.Days, request.Time);
+        var oldSchedule = new { group.ScheduleDays, group.ScheduleTime };
+        group.ScheduleDays = days;
+        group.ScheduleTime = request.Time;
+        await audit.WriteAsync(group.TenantId, tenantContext.UserId, AuditActorType.User, "group.schedule_updated", "Group", group.Id,
+            oldSchedule, new { group.ScheduleDays, group.ScheduleTime }, null, null, cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        var counts = await ActiveEnrollmentCountsAsync([group.Id], cancellationToken);
+        return ToResponse(group, counts.GetValueOrDefault(group.Id));
+    }
+
+    public async Task<PagedResult<StudentResponse>> ListStudentsAsync(Guid groupId, string? cursor, int limit, CancellationToken cancellationToken)
+    {
+        await TeacherScope.EnsureGroupAccessAsync(db, tenantContext, groupId, cancellationToken);
+        limit = Math.Clamp(limit, 1, 100);
+        var page = PageCursor.Decode(cursor);
+        var query = TeacherScope.Students(db, tenantContext).AsNoTracking()
+            .Where(student => db.Enrollments.Any(enrollment => enrollment.GroupId == groupId &&
+                enrollment.StudentId == student.Id && enrollment.Status == EnrollmentStatus.Active));
+        if (page is { } p)
+        {
+            query = query.Where(student => student.CreatedAt < p.CreatedAt ||
+                (student.CreatedAt == p.CreatedAt && student.Id.CompareTo(p.Id) < 0));
+        }
+
+        var rows = await query.OrderByDescending(student => student.CreatedAt).ThenByDescending(student => student.Id)
+            .Take(limit + 1).ToListAsync(cancellationToken);
+        var hasMore = rows.Count > limit;
+        var students = rows.Take(limit).ToList();
+        var next = hasMore && students.Count > 0
+            ? PageCursor.Encode(students[^1].CreatedAt, students[^1].Id)
+            : null;
+        var canReadParents = TeacherScope.CanReadParents(tenantContext);
+        return new PagedResult<StudentResponse>(students.Select(student => new StudentResponse(
+            student.Id, student.StudentCode, student.FullName,
+            canReadParents ? student.GuardianName : null,
+            canReadParents ? student.GuardianPhone : null,
+            canReadParents ? student.GuardianEmail : null,
+            student.DateOfBirth, student.Status.ToString(), student.EnrolledAt, student.UpdatedAt)).ToList(), next);
+    }
+
     public async Task<ClassSessionResponse> CreateSessionAsync(Guid groupId, CreateClassSessionRequest request, CancellationToken cancellationToken)
     {
+        await TeacherScope.RequireOwnerAsync(db, tenantContext, cancellationToken);
         if (request.EndsAt <= request.StartsAt)
         {
             throw new DomainException("INVALID_SESSION_TIME", "Session end time must be after the start time.");
@@ -106,7 +181,7 @@ public sealed class GroupService(
             throw new DomainException("INVALID_SESSION_TITLE", "Session title is required.");
         }
 
-        var group = await db.Groups.SingleOrDefaultAsync(x => x.Id == groupId, cancellationToken)
+        var group = await TeacherScope.Groups(db, tenantContext).SingleOrDefaultAsync(x => x.Id == groupId, cancellationToken)
             ?? throw new DomainException("GROUP_NOT_FOUND", "Group not found.");
         if (group.Status != GroupStatus.Active)
         {
@@ -146,7 +221,7 @@ public sealed class GroupService(
 
     public async Task<IReadOnlyList<ClassSessionResponse>> ListSessionsAsync(Guid groupId, CancellationToken cancellationToken)
     {
-        var exists = await db.Groups.AnyAsync(x => x.Id == groupId, cancellationToken);
+        var exists = await TeacherScope.Groups(db, tenantContext).AnyAsync(x => x.Id == groupId, cancellationToken);
         if (!exists)
         {
             throw new DomainException("GROUP_NOT_FOUND", "Group not found.");
@@ -161,6 +236,7 @@ public sealed class GroupService(
 
     public async Task EnrollAsync(Guid groupId, Guid studentId, CancellationToken cancellationToken)
     {
+        await TeacherScope.RequireOwnerAsync(db, tenantContext, cancellationToken);
         await using var transaction = await unitOfWork.BeginAsync(cancellationToken);
         try
         {
@@ -168,7 +244,7 @@ public sealed class GroupService(
             // insert. Without this lock two requests can both observe the last
             // free seat and overfill the group.
             await db.AcquireAdvisoryXactLockAsync($"group-capacity:{groupId:N}", cancellationToken);
-            var group = await db.Groups.SingleOrDefaultAsync(x => x.Id == groupId, cancellationToken)
+            var group = await TeacherScope.Groups(db, tenantContext).SingleOrDefaultAsync(x => x.Id == groupId, cancellationToken)
                 ?? throw new DomainException("GROUP_NOT_FOUND", "Group not found.");
             if (group.Status != GroupStatus.Active)
             {
@@ -245,7 +321,81 @@ public sealed class GroupService(
 
     private static GroupResponse ToResponse(Group group, int activeEnrollments) =>
         new(group.Id, group.Name, group.Description, group.Subject, group.MonthlyFee, group.Capacity,
-            group.Status.ToString(), group.AcademicYear, activeEnrollments);
+            group.Status.ToString(), group.AcademicYear, activeEnrollments, group.TeacherId,
+            group.ScheduleDays, group.ScheduleTime);
+
+    private async Task EnsureOwnerManageAsync(CancellationToken cancellationToken)
+    {
+        await TeacherScope.RequireOwnerAsync(db, tenantContext, cancellationToken);
+    }
+
+    private async Task EnsureTeacherAssignmentAllowedAsync(Guid tenantId, Guid teacherId, CancellationToken cancellationToken)
+    {
+        var tenant = await db.Tenants.SingleOrDefaultAsync(x => x.Id == tenantId, cancellationToken)
+            ?? throw new DomainException("TENANT_NOT_FOUND", "Tenant not found.");
+        if (tenant.Type != TenantType.EducationCenter)
+        {
+            throw new DomainException("TEACHER_ASSIGNMENT_REQUIRES_CENTER", "Groups in a private teacher workspace cannot be assigned to staff teachers.");
+        }
+        var isActiveTeacher = await db.Memberships.AnyAsync(x => x.TenantId == tenantId && x.UserId == teacherId &&
+            x.Role == MembershipRole.Teacher && x.Status == MembershipStatus.Active, cancellationToken);
+        if (!isActiveTeacher)
+        {
+            throw new DomainException("TEACHER_MEMBERSHIP_REQUIRED", "The assigned account must be an active Teacher member of this center.");
+        }
+    }
+
+    private static List<string> ValidateSchedule(IReadOnlyList<string> days, TimeOnly? time)
+    {
+        if (days is null)
+        {
+            throw new DomainException("INVALID_GROUP_SCHEDULE", "Schedule days must be provided as a list.");
+        }
+        var normalized = new List<string>();
+        var aliases = new Dictionary<string, DayOfWeek>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["سبت"] = DayOfWeek.Saturday,
+            ["السبت"] = DayOfWeek.Saturday,
+            ["أحد"] = DayOfWeek.Sunday,
+            ["الاحد"] = DayOfWeek.Sunday,
+            ["الأحد"] = DayOfWeek.Sunday,
+            ["اثنين"] = DayOfWeek.Monday,
+            ["الاثنين"] = DayOfWeek.Monday,
+            ["إثنين"] = DayOfWeek.Monday,
+            ["اتنين"] = DayOfWeek.Monday,
+            ["ثلاثاء"] = DayOfWeek.Tuesday,
+            ["الثلاثاء"] = DayOfWeek.Tuesday,
+            ["أربعاء"] = DayOfWeek.Wednesday,
+            ["الاربعاء"] = DayOfWeek.Wednesday,
+            ["الأربعاء"] = DayOfWeek.Wednesday,
+            ["خميس"] = DayOfWeek.Thursday,
+            ["الخميس"] = DayOfWeek.Thursday,
+            ["جمعة"] = DayOfWeek.Friday,
+            ["الجمعة"] = DayOfWeek.Friday
+        };
+        foreach (var day in days)
+        {
+            if (string.IsNullOrWhiteSpace(day))
+            {
+                throw new DomainException("INVALID_GROUP_SCHEDULE", "Schedule days must be weekday names.");
+            }
+            if (!Enum.TryParse<DayOfWeek>(day, true, out var parsed) && !aliases.TryGetValue(day.Trim(), out parsed) ||
+                !Enum.IsDefined(parsed))
+            {
+                throw new DomainException("INVALID_GROUP_SCHEDULE", $"'{day}' is not a valid weekday name.");
+            }
+            var canonical = parsed.ToString();
+            if (!normalized.Contains(canonical, StringComparer.Ordinal))
+            {
+                normalized.Add(canonical);
+            }
+        }
+        if ((normalized.Count == 0) != (time is null))
+        {
+            throw new DomainException("INVALID_GROUP_SCHEDULE", "Provide both at least one schedule day and a time, or clear both.");
+        }
+        return normalized;
+    }
 
     private static ClassSessionResponse ToResponse(ClassSession session) =>
         new(session.Id, session.GroupId, session.Title, session.StartsAt, session.EndsAt, session.Location, session.Status.ToString());

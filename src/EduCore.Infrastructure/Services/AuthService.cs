@@ -724,7 +724,7 @@ public sealed partial class AuthService(
         {
             var user = users[m.UserId];
             return new MembershipResponse(m.Id, m.UserId, user.Email, user.FullName, m.Role.ToString(), m.Status.ToString(),
-                m.PermissionsVersion, m.Permissions, m.AcceptedAt);
+                m.PermissionsVersion, PermissionsFor(m).ToArray(), m.AcceptedAt);
         }).ToList();
     }
 
@@ -743,6 +743,15 @@ public sealed partial class AuthService(
 
             var newRole = request.Role is null ? membership.Role : EnumValues.ParseRequired<MembershipRole>(request.Role);
             var newStatus = request.Status is null ? membership.Status : EnumValues.ParseRequired<MembershipStatus>(request.Status);
+
+            if (membership.Role == MembershipRole.Teacher &&
+                (newRole != MembershipRole.Teacher || newStatus != MembershipStatus.Active) &&
+                await db.Groups.IgnoreQueryFilters().AnyAsync(x => x.TenantId == tenantId && x.TeacherId == membership.UserId,
+                    cancellationToken))
+            {
+                throw new DomainException("TEACHER_GROUPS_MUST_BE_REASSIGNED",
+                    "Reassign this teacher's groups before changing or suspending the teacher membership.");
+            }
 
             // Reactivating a suspended/removed membership consumes a staff
             // slot. Take the same tenant-scoped advisory lock used by
@@ -778,6 +787,10 @@ public sealed partial class AuthService(
                 // A role change without an explicit permission list must not carry
                 // the previous role's permissions across the privilege boundary.
                 membership.Permissions = PermissionCatalog.ForRole(newRole).ToList();
+            }
+            else
+            {
+                membership.Permissions = PermissionsFor(membership).ToList();
             }
 
             membership.Status = newStatus;
@@ -895,8 +908,16 @@ public sealed partial class AuthService(
     private async Task SetDbTenantContextAsync(Guid tenantId, CancellationToken cancellationToken) =>
         await db.Database.ExecuteSqlRawAsync("SELECT set_config('app.current_tenant_id', {0}, true)", [tenantId.ToString()], cancellationToken);
 
-    private static IReadOnlyCollection<string> PermissionsFor(Membership membership) =>
-        membership.Role == MembershipRole.Owner ? PermissionCatalog.ForRole(MembershipRole.Owner) : membership.Permissions;
+    private static IReadOnlyCollection<string> PermissionsFor(Membership membership)
+    {
+        if (membership.Role == MembershipRole.Owner)
+        {
+            return PermissionCatalog.ForRole(MembershipRole.Owner);
+        }
+
+        var allowed = PermissionCatalog.AllowedForRole(membership.Role).ToHashSet(StringComparer.Ordinal);
+        return membership.Permissions.Where(allowed.Contains).Distinct(StringComparer.Ordinal).ToList();
+    }
 
     private static string NormalizeEmail(string value) => value.Trim().ToLowerInvariant();
 

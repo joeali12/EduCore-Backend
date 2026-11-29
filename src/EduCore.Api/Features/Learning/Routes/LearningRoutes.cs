@@ -56,7 +56,7 @@ public static class LearningRoutes
                 LearningController controller,
                 CancellationToken cancellationToken) =>
                 Results.Ok(await controller.Files.CreateUploadAsync(request, cancellationToken)))
-            .RequirePermission(PermissionNames.FilesUpload)
+            .RequireAnyPermission(PermissionNames.FilesUpload, PermissionNames.ContentWrite)
             .WithSummary("Create a short-lived direct-upload URL. The file is not trusted until completed.");
 
         files.MapPost("/{id:guid}/complete", async (
@@ -64,7 +64,7 @@ public static class LearningRoutes
                 LearningController controller,
                 CancellationToken cancellationToken) =>
                 Results.Ok(await controller.Files.CompleteUploadAsync(id, cancellationToken)))
-            .RequirePermission(PermissionNames.FilesUpload);
+            .RequireAnyPermission(PermissionNames.FilesUpload, PermissionNames.ContentWrite);
 
         files.MapGet("/{id:guid}/download", async (
                 Guid id,
@@ -77,6 +77,8 @@ public static class LearningRoutes
             .RequireAnyPermission(
                 PermissionNames.FilesUpload,
                 PermissionNames.FilesRead,
+                PermissionNames.ContentRead,
+                PermissionNames.ContentWrite,
                 PermissionNames.UsersManage);
 
         app.MapPost("/api/v1/notifications", async (
@@ -97,7 +99,7 @@ public static class LearningRoutes
                 LearningController controller,
                 CancellationToken cancellationToken) =>
                 Results.Ok(await controller.Notifications.ListPreferencesAsync(studentId, cancellationToken)))
-            .RequirePermission(PermissionNames.StudentsRead);
+            .RequireAnyPermission(PermissionNames.StudentsRead, PermissionNames.StudentsParentsRead);
 
         preferences.MapPut("/", async (
                 Guid studentId,

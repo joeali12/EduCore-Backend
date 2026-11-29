@@ -93,6 +93,12 @@ REVOKE DELETE ON
     subscriptions.invoices
 FROM educore_app;
 
+-- Class attendance may mark a scheduled session complete, but neither owners
+-- nor teachers use the runtime API to rewrite its group, title, location, or
+-- scheduled start/end times. Keep that schedule metadata read-only at SQL level.
+REVOKE UPDATE ON academic.class_sessions FROM educore_app;
+GRANT UPDATE (status) ON academic.class_sessions TO educore_app;
+
 REVOKE UPDATE, DELETE ON finance.reversals FROM educore_app;
 REVOKE UPDATE, DELETE ON finance.reversal_allocations FROM educore_app;
 

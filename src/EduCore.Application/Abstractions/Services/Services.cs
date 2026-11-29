@@ -92,9 +92,23 @@ public interface IGroupService
     Task<PagedResult<GroupResponse>> ListAsync(string? cursor, int limit, CancellationToken cancellationToken);
     Task<GroupResponse> GetAsync(Guid id, CancellationToken cancellationToken);
     Task<GroupResponse> CreateAsync(CreateGroupRequest request, CancellationToken cancellationToken);
+    Task<GroupResponse> AssignTeacherAsync(Guid groupId, Guid? teacherId, CancellationToken cancellationToken);
+    Task<GroupResponse> UpdateScheduleAsync(Guid groupId, UpdateGroupScheduleRequest request, CancellationToken cancellationToken);
+    Task<PagedResult<StudentResponse>> ListStudentsAsync(Guid groupId, string? cursor, int limit, CancellationToken cancellationToken);
     Task<ClassSessionResponse> CreateSessionAsync(Guid groupId, CreateClassSessionRequest request, CancellationToken cancellationToken);
     Task<IReadOnlyList<ClassSessionResponse>> ListSessionsAsync(Guid groupId, CancellationToken cancellationToken);
     Task EnrollAsync(Guid groupId, Guid studentId, CancellationToken cancellationToken);
+}
+
+public interface IGroupClassroomService
+{
+    Task<IReadOnlyList<GroupAnnouncementResponse>> ListAnnouncementsAsync(Guid groupId, CancellationToken cancellationToken);
+    Task<GroupAnnouncementResponse> CreateAnnouncementAsync(Guid groupId, CreateGroupAnnouncementRequest request, CancellationToken cancellationToken);
+    Task<IReadOnlyList<GroupAssignmentResponse>> ListAssignmentsAsync(Guid groupId, CancellationToken cancellationToken);
+    Task<GroupAssignmentResponse> CreateAssignmentAsync(Guid groupId, CreateGroupAssignmentRequest request, CancellationToken cancellationToken);
+    Task<IReadOnlyList<GroupOperationalSignalResponse>> ListSignalsAsync(Guid? groupId, bool unresolvedOnly, CancellationToken cancellationToken);
+    Task<GroupOperationalSignalResponse> CreateSignalAsync(Guid groupId, CreateGroupOperationalSignalRequest request, CancellationToken cancellationToken);
+    Task<GroupOperationalSignalResponse> ResolveSignalAsync(Guid signalId, CancellationToken cancellationToken);
 }
 
 public interface IAttendanceService

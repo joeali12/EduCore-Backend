@@ -23,7 +23,14 @@ public sealed record FileUploadTicketResponse(Guid FileId, string UploadUrl, Dat
 
 public sealed record FileDownloadTicketResponse(string DownloadUrl, DateTimeOffset ExpiresAt);
 
-public sealed record QueueNotificationRequest(string Channel, string Recipient, string Template, string Subject, string Body, Guid? StudentId = null);
+public sealed record QueueNotificationRequest(
+    string Channel,
+    string Recipient,
+    string Template,
+    string Subject,
+    string Body,
+    Guid? StudentId = null,
+    Guid? OperationalSignalId = null);
 
 public sealed record SetCommunicationPreferenceRequest(string Channel, bool OptIn);
 

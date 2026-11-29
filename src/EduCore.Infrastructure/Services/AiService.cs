@@ -50,7 +50,8 @@ public sealed class AiService(
         // persisted or any provider is contacted.
         AiInputPrivacy.EnsureAllowed(request.Subject, request.Topic, request.Instructions);
 
-        var group = await db.Groups.AsNoTracking().SingleOrDefaultAsync(x => x.Id == request.GroupId, cancellationToken)
+        var group = await TeacherScope.Groups(db, tenantContext).AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == request.GroupId, cancellationToken)
             ?? throw new DomainException("GROUP_NOT_FOUND", "Group not found.");
         if (group.Status != GroupStatus.Active)
         {
@@ -70,6 +71,7 @@ public sealed class AiService(
             var job = new AiJob
             {
                 TenantId = tenantId,
+                GroupId = group.Id,
                 JobType = "ExamGeneration",
                 Status = AiJobStatus.Queued,
                 InputJson = JsonSerializer.Serialize(new
@@ -106,7 +108,7 @@ public sealed class AiService(
 
     public async Task<AiJobResponse> GetJobAsync(Guid id, CancellationToken cancellationToken)
     {
-        var job = await db.AiJobs.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
+        var job = await ScopedJobs().AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
             ?? throw new DomainException("AI_JOB_NOT_FOUND", "AI job not found.");
         return ToResponse(job);
     }
@@ -115,7 +117,7 @@ public sealed class AiService(
     {
         limit = Math.Clamp(limit, 1, 100);
         var page = PageCursor.Decode(cursor);
-        var query = db.AiJobs.AsNoTracking();
+        var query = ScopedJobs().AsNoTracking();
         if (page is { } p)
         {
             query = query.Where(x => x.CreatedAt < p.CreatedAt || (x.CreatedAt == p.CreatedAt && x.Id.CompareTo(p.Id) < 0));
@@ -130,10 +132,7 @@ public sealed class AiService(
 
     public async Task<AiJobResponse> ReviewAsync(Guid id, ReviewAiJobRequest request, CancellationToken cancellationToken)
     {
-        if (request.Approve)
-        {
-            RequireApprovalPermission();
-        }
+        RequireApprovalPermission();
 
         var userId = TenantScope.RequireUser(tenantContext);
         var tenantId = TenantScope.RequireTenant(tenantContext);
@@ -144,7 +143,7 @@ public sealed class AiService(
             // A review is a terminal state transition. Serialize reviews per job so
             // only one approval/rejection can create an exam or write audit records.
             await LockAiReviewAsync(tenantId, id, cancellationToken);
-            var job = await db.AiJobs.SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
+            var job = await ScopedJobs().SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
                 ?? throw new DomainException("AI_JOB_NOT_FOUND", "AI job not found.");
             if (job.Status is AiJobStatus.Approved or AiJobStatus.Rejected)
             {
@@ -297,6 +296,11 @@ public sealed class AiService(
             throw new DomainException("EXAM_APPROVAL_FORBIDDEN", "Teacher approval permission is required to approve an AI-generated exam.");
         }
     }
+
+    private IQueryable<AiJob> ScopedJobs() =>
+        db.AiJobs.Where(job => !db.Memberships.Any(m => m.UserId == (tenantContext.UserId ?? Guid.Empty) &&
+            m.Role == MembershipRole.Teacher && m.Status == MembershipStatus.Active) ||
+            job.GroupId != null && TeacherScope.Groups(db, tenantContext).Any(group => group.Id == job.GroupId));
 
     private async Task LockAiReviewAsync(Guid tenantId, Guid jobId, CancellationToken cancellationToken) =>
         await db.Database.ExecuteSqlRawAsync(

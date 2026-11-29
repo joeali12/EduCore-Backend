@@ -56,9 +56,13 @@ public sealed class FileService(
         {
             throw new DomainException("VIDEO_GROUP_REQUIRED", "A group is required for a video asset.");
         }
-        if (request.GroupId is { } groupId && !await db.Groups.AnyAsync(x => x.Id == groupId, cancellationToken))
+        if (await TeacherScope.IsTeacherAsync(db, tenantContext, cancellationToken) && request.GroupId is null)
         {
-            throw new DomainException("GROUP_NOT_FOUND", "Group not found.");
+            throw new DomainException("CONTENT_GROUP_REQUIRED", "Teacher content must belong to one of the teacher's assigned groups.");
+        }
+        if (request.GroupId is { } groupId)
+        {
+            await TeacherScope.EnsureGroupAccessAsync(db, tenantContext, groupId, cancellationToken);
         }
 
         var tenantId = TenantScope.RequireTenant(tenantContext);
@@ -80,6 +84,7 @@ public sealed class FileService(
                 FileName = fileName,
                 ContentType = contentType,
                 SizeBytes = request.SizeBytes,
+                GroupId = request.GroupId,
                 Status = FileStatus.Pending,
                 CreatedByUserId = userId,
                 CreatedAt = now,
@@ -122,6 +127,7 @@ public sealed class FileService(
     {
         var file = await db.FileObjects.SingleOrDefaultAsync(x => x.Id == fileId, cancellationToken)
             ?? throw new DomainException("FILE_NOT_FOUND", "File not found.");
+        await EnsureTeacherFileScopeAsync(file, cancellationToken);
         EnsureFileActorAllowed(file, requireCreator: true);
         if (file.Status == FileStatus.Uploaded)
         {
@@ -167,6 +173,7 @@ public sealed class FileService(
     {
         var file = await db.FileObjects.AsNoTracking().SingleOrDefaultAsync(x => x.Id == fileId, cancellationToken)
             ?? throw new DomainException("FILE_NOT_FOUND", "File not found.");
+        await EnsureTeacherFileScopeAsync(file, cancellationToken);
         EnsureFileActorAllowed(file, requireCreator: false);
         if (file.Status != FileStatus.Uploaded)
         {
@@ -209,6 +216,18 @@ public sealed class FileService(
 
         throw new DomainException("FILE_ACCESS_DENIED",
             "Only the uploader or a principal with files.read may download this file.");
+    }
+
+    private async Task EnsureTeacherFileScopeAsync(FileObject file, CancellationToken cancellationToken)
+    {
+        if (await TeacherScope.IsTeacherAsync(db, tenantContext, cancellationToken))
+        {
+            if (file.GroupId is not { } groupId ||
+                !await TeacherScope.Groups(db, tenantContext).AnyAsync(group => group.Id == groupId, cancellationToken))
+            {
+                throw new DomainException("FILE_NOT_FOUND", "File not found.");
+            }
+        }
     }
 
     private static FileObjectResponse ToResponse(FileObject file) =>

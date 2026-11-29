@@ -15,6 +15,7 @@ public static class AcademicRoutes
     {
         MapStudentEndpoints(app);
         MapGroupEndpoints(app);
+        MapGroupClassroomEndpoints(app);
         MapAttendanceEndpoints(app);
         return app;
     }
@@ -30,14 +31,14 @@ public static class AcademicRoutes
                 AcademicController controller,
                 CancellationToken cancellationToken) =>
                 Results.Ok(await controller.Students.ListAsync(cursor, limit ?? 50, search, cancellationToken)))
-            .RequirePermission(PermissionNames.StudentsRead);
+            .RequireAnyPermission(PermissionNames.StudentsRead, PermissionNames.StudentsRosterRead);
 
         group.MapGet("/{id:guid}", async (
                 Guid id,
                 AcademicController controller,
                 CancellationToken cancellationToken) =>
                 Results.Ok(await controller.Students.GetAsync(id, cancellationToken)))
-            .RequirePermission(PermissionNames.StudentsRead);
+            .RequireAnyPermission(PermissionNames.StudentsRead, PermissionNames.StudentsRosterRead);
 
         group.MapPost("/", async (
                 CreateStudentRequest request,
@@ -130,6 +131,31 @@ public static class AcademicRoutes
             })
             .RequirePermission(PermissionNames.GroupsWrite);
 
+        group.MapPut("/{groupId:guid}/teacher", async (
+                Guid groupId,
+                AssignGroupTeacherRequest request,
+                AcademicController controller,
+                CancellationToken cancellationToken) =>
+                Results.Ok(await controller.Groups.AssignTeacherAsync(groupId, request.TeacherId, cancellationToken)))
+            .RequirePermission(PermissionNames.GroupsWrite);
+
+        group.MapPut("/{groupId:guid}/schedule", async (
+                Guid groupId,
+                UpdateGroupScheduleRequest request,
+                AcademicController controller,
+                CancellationToken cancellationToken) =>
+                Results.Ok(await controller.Groups.UpdateScheduleAsync(groupId, request, cancellationToken)))
+            .RequirePermission(PermissionNames.GroupsWrite);
+
+        group.MapGet("/{groupId:guid}/students", async (
+                Guid groupId,
+                string? cursor,
+                int? limit,
+                AcademicController controller,
+                CancellationToken cancellationToken) =>
+                Results.Ok(await controller.Groups.ListStudentsAsync(groupId, cursor, limit ?? 50, cancellationToken)))
+            .RequireAnyPermission(PermissionNames.StudentsRead, PermissionNames.StudentsRosterRead);
+
         group.MapGet("/{groupId:guid}/sessions", async (
                 Guid groupId,
                 AcademicController controller,
@@ -174,5 +200,44 @@ public static class AcademicRoutes
                 CancellationToken cancellationToken) =>
                 Results.Ok(await controller.Attendance.ListBySessionAsync(classSessionId, cancellationToken)))
             .RequirePermission(PermissionNames.AttendanceRead);
+    }
+
+    private static void MapGroupClassroomEndpoints(IEndpointRouteBuilder app)
+    {
+        var groups = app.MapGroup("/api/v1/groups/{groupId:guid}").WithTags("Group Classroom").WithFeatureValidation();
+        groups.MapGet("/announcements", async (
+                Guid groupId, IGroupClassroomService classroom, CancellationToken cancellationToken) =>
+                Results.Ok(await classroom.ListAnnouncementsAsync(groupId, cancellationToken)))
+            .RequireAnyPermission(PermissionNames.GroupsRead, PermissionNames.ContentRead);
+        groups.MapPost("/announcements", async (
+                Guid groupId, CreateGroupAnnouncementRequest request, IGroupClassroomService classroom,
+                CancellationToken cancellationToken) =>
+                Results.Ok(await classroom.CreateAnnouncementAsync(groupId, request, cancellationToken)))
+            .RequireAnyPermission(PermissionNames.GroupsWrite, PermissionNames.ContentWrite);
+
+        groups.MapGet("/assignments", async (
+                Guid groupId, IGroupClassroomService classroom, CancellationToken cancellationToken) =>
+                Results.Ok(await classroom.ListAssignmentsAsync(groupId, cancellationToken)))
+            .RequireAnyPermission(PermissionNames.GroupsRead, PermissionNames.ContentRead);
+        groups.MapPost("/assignments", async (
+                Guid groupId, CreateGroupAssignmentRequest request, IGroupClassroomService classroom,
+                CancellationToken cancellationToken) =>
+                Results.Ok(await classroom.CreateAssignmentAsync(groupId, request, cancellationToken)))
+            .RequireAnyPermission(PermissionNames.GroupsWrite, PermissionNames.ContentWrite);
+
+        var signals = app.MapGroup("/api/v1/operational-signals").WithTags("Operational Signals").WithFeatureValidation();
+        signals.MapGet("/", async (
+                Guid? groupId, bool? unresolvedOnly, IGroupClassroomService classroom, CancellationToken cancellationToken) =>
+                Results.Ok(await classroom.ListSignalsAsync(groupId, unresolvedOnly ?? false, cancellationToken)))
+            .RequirePermission(PermissionNames.AlertsRead);
+        signals.MapPost("/groups/{groupId:guid}", async (
+                Guid groupId, CreateGroupOperationalSignalRequest request, IGroupClassroomService classroom,
+                CancellationToken cancellationToken) =>
+                Results.Created("/api/v1/operational-signals", await classroom.CreateSignalAsync(groupId, request, cancellationToken)))
+            .RequirePermission(PermissionNames.AlertsWrite);
+        signals.MapPost("/{signalId:guid}/resolve", async (
+                Guid signalId, IGroupClassroomService classroom, CancellationToken cancellationToken) =>
+                Results.Ok(await classroom.ResolveSignalAsync(signalId, cancellationToken)))
+            .RequirePermission(PermissionNames.AlertsWrite);
     }
 }

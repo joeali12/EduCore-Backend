@@ -31,7 +31,8 @@ public sealed partial class StudentService(
     {
         limit = Math.Clamp(limit, 1, 100);
         var page = PageCursor.Decode(cursor);
-        var query = db.Students.AsNoTracking().Where(x => x.Status != StudentStatus.Archived);
+        var query = TeacherScope.Students(db, tenantContext).AsNoTracking()
+            .Where(x => x.Status != StudentStatus.Archived);
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -51,14 +52,16 @@ public sealed partial class StudentService(
         var hasMore = rows.Count > limit;
         var items = rows.Take(limit).ToList();
         var next = hasMore && items.Count > 0 ? PageCursor.Encode(items[^1].CreatedAt, items[^1].Id) : null;
-        return new PagedResult<StudentResponse>(items.Select(ToResponse).ToList(), next);
+        var canReadParents = TeacherScope.CanReadParents(tenantContext);
+        return new PagedResult<StudentResponse>(items.Select(student => ToResponse(student, canReadParents)).ToList(), next);
     }
 
     public async Task<StudentResponse> GetAsync(Guid id, CancellationToken cancellationToken)
     {
-        var student = await db.Students.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
+        var student = await TeacherScope.Students(db, tenantContext).AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
             ?? throw new DomainException("STUDENT_NOT_FOUND", "Student not found.");
-        return ToResponse(student);
+        return ToResponse(student, TeacherScope.CanReadParents(tenantContext));
     }
 
     public async Task<StudentResponse> CreateAsync(CreateStudentRequest request, CancellationToken cancellationToken)
@@ -115,7 +118,8 @@ public sealed partial class StudentService(
         await using var transaction = await unitOfWork.BeginAsync(cancellationToken);
         try
         {
-            var student = await db.Students.SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
+            var student = await TeacherScope.Students(db, tenantContext)
+                .SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
                 ?? throw new DomainException("STUDENT_NOT_FOUND", "Student not found.");
             Validate(request.FullName ?? student.FullName, request.GuardianEmail, request.GuardianPhone);
 
@@ -159,7 +163,7 @@ public sealed partial class StudentService(
                 null, new { student.FullName, student.Status }, null, null, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-            return ToResponse(student);
+            return ToResponse(student, TeacherScope.CanReadParents(tenantContext));
         }
         catch
         {
@@ -170,7 +174,8 @@ public sealed partial class StudentService(
 
     public async Task ArchiveAsync(Guid id, CancellationToken cancellationToken)
     {
-        var student = await db.Students.SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
+        var student = await TeacherScope.Students(db, tenantContext)
+            .SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
             ?? throw new DomainException("STUDENT_NOT_FOUND", "Student not found.");
 
         var hasActiveEnrollment = await db.Enrollments.AnyAsync(
@@ -342,7 +347,7 @@ public sealed partial class StudentService(
 
     public async Task<byte[]> ExportAsync(CancellationToken cancellationToken)
     {
-        var students = await db.Students.AsNoTracking()
+        var students = await TeacherScope.Students(db, tenantContext).AsNoTracking()
             .Where(x => x.Status != StudentStatus.Archived)
             .OrderBy(x => x.FullName)
             .ToListAsync(cancellationToken);
@@ -406,9 +411,12 @@ public sealed partial class StudentService(
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
-    private static StudentResponse ToResponse(Student student) =>
-        new(student.Id, student.StudentCode, student.FullName, student.GuardianName, student.GuardianPhone,
-            student.GuardianEmail, student.DateOfBirth, student.Status.ToString(), student.EnrolledAt, student.UpdatedAt);
+    private static StudentResponse ToResponse(Student student, bool canReadParents = true) =>
+        new(student.Id, student.StudentCode, student.FullName,
+            canReadParents ? student.GuardianName : null,
+            canReadParents ? student.GuardianPhone : null,
+            canReadParents ? student.GuardianEmail : null,
+            student.DateOfBirth, student.Status.ToString(), student.EnrolledAt, student.UpdatedAt);
 
     [GeneratedRegex(@"^\+?[0-9()\-\s]{5,40}$", RegexOptions.CultureInvariant)]
     private static partial Regex PhonePattern();
