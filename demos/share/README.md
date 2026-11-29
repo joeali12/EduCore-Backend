@@ -1,29 +1,38 @@
-# demos/share — نقطة الانتجريشن (Frontend + Database → Backend)
+# demos/share — نقطة الانتجريشن للفرق
 
-نقطة الدخول لتيم الواجهة وتيم الداتابيس على فرع `demo/1-layered-api`.
-الريبو هنا باك إند (+ AI مدمج في الـ API). مفيش harness فرونت قديم.
+**الفرع:** `last-demo`  
+https://github.com/joeali12/EduCore-Backend/tree/last-demo  
 
-## المحتويات
+الريبو هنا باك إند (+ AI S2S). مفيش harness فرونت قديم.
 
-| ملف | لمن | الغرض |
+## هاندوف كل تيم
+
+| تيم | الملف | رسالة جاهزة |
 | --- | --- | --- |
-| `EduCore-UI-Demo.html` | الكل | معاينة بوابات المنتج (بروتوتايب تفاعلي) |
-| `EduCore-UI-Demo-source.zip` | تيم الفرونت | مصدر الديمو (`index.html` + `app.js` + `store.js` + `styles.css`) |
-| `HANDOFF-DATABASE.md` | تيم الداتابيس | فجوات الأدوار/العزل للربط بالـ DB |
-| `README.md` (هذا الملف) | الكل | عرض الديمو + خريطة الانتجريشن |
+| الداتابيس | [`HANDOFF-DATABASE.md`](HANDOFF-DATABASE.md) | [`TEAM-MESSAGES.md`](TEAM-MESSAGES.md) |
+| الواجهة / الفرونت | [`HANDOFF-FRONTEND.md`](HANDOFF-FRONTEND.md) | نفس الملف |
+| الـ AI | [`HANDOFF-AI.md`](HANDOFF-AI.md) | نفس الملف |
+
+## محتويات أخرى
+
+| ملف | الغرض |
+| --- | --- |
+| `EduCore-UI-Demo.html` | معاينة بوابات المنتج (بروتوتايب) |
+| `EduCore-UI-Demo-source.zip` | مصدر الديمو للتعديل |
+| `README.md` (هذا الملف) | خريطة المجلد + عرض الديمو |
 
 ## عرض الديمو
 
 1. افتح `EduCore-UI-Demo.html` في Chrome من هذا المجلد.
-2. لو المتصفح منع `file://`، من جذر الريبو:
+2. لو المتصفح منع `file://`:
    ```bash
    python3 -m http.server 5174 --bind 127.0.0.1 --directory demos/share
    ```
    ثم `http://127.0.0.1:5174/EduCore-UI-Demo.html`.
-3. للتعديل: فك الـ zip → عدّل المصدر → شغّل سيرفر محلي على المجلد المفكوك.
+3. للتعديل: فك الـ zip → عدّل المصدر → سيرفر محلي على المجلد المفكوك.
 4. لو الديمو باين قديم: زر **تصفير الديمو** جوه الواجهة.
 
-### حسابات التجربة
+### حسابات التجربة (الديمو فقط)
 
 | الدور | الإيميل | الباسورد |
 | --- | --- | --- |
@@ -34,18 +43,12 @@
 | معلم مستقل | `solo@educore.local` | `Solo123!` |
 | طالب | `student@educore.local` | `Student123!` |
 
-الديمو بروتوتايب (localStorage) — مش مربوط بالـ API. الهدف اعتماد الفلووز قبل بناء الفرونت الجديد.
+الديمو بروتوتايب (localStorage) — مش مربوط بالـ API.
 
-## تيم الواجهة → الباك إند
-
-بعد اعتماد الفلووز، ابنِ العميل الجديد ضد:
-
-- عقود: `src/EduCore.Contracts`
-- مسارات: `src/EduCore.Api/Features/`
-- OpenAPI (Development): `http://localhost:8082/openapi/v1.json`
-- Auth: `DEMO-1.md` في جذر الريبو (`POST /api/v1/auth/token` أو cookie `educore.sid` + CSRF)
+## تشغيل الباك إند (للانتجريشن)
 
 ```bash
+git fetch && git checkout last-demo
 docker compose up -d postgres s3mock
 docker compose --profile setup run --rm migrate
 docker compose --profile setup run --rm --no-deps configure-db
@@ -53,8 +56,7 @@ docker compose up --build -d
 curl --fail http://localhost:8082/health/ready
 ```
 
-## تيم الداتابيس → الباك إند
-
-1. اقرأ `HANDOFF-DATABASE.md` (Teacher / `group.teacher_id` / عزل داخل السنتر).
-2. طبّق عبر migrations في `src/EduCore.Infrastructure/Persistence/Migrations` و`db/rls.sql` / `db/roles.sql`.
-3. الانتجريشن مع الـ API على نفس `Features/` — نفس الفرع.
+- عقود: `src/EduCore.Contracts`
+- مسارات: `src/EduCore.Api/Features/`
+- OpenAPI: `http://localhost:8082/openapi/v1.json`
+- Auth: `DEMO-1.md`
