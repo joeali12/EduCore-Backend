@@ -197,6 +197,7 @@ public sealed class SessionRevocationTests(PostgresFixture postgres) : IAsyncLif
         var webAuthnOptions = Microsoft.Extensions.Options.Options.Create(new WebAuthnOptions { BypassForDevelopment = true });
         return new AuthService(db, options, webAuthnOptions, postgres.Clock,
             new PasswordService(), new OpaqueTokenService(),
+            new JwtAccessTokenService(options),
             new PasswordPolicy(options),
             new NoEmailProvider(), new AuditWriter(db, postgres.Clock),
             new AllowedSubscriptionService(), context, CreateWebAuthnCeremony(webAuthnOptions), NullLogger<AuthService>.Instance);

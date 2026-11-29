@@ -36,6 +36,8 @@ public sealed class EduCoreDbContext(
     public DbSet<Invitation> Invitations => Set<Invitation>();
     public DbSet<WebAuthnCredential> WebAuthnCredentials => Set<WebAuthnCredential>();
     public DbSet<WebAuthnChallenge> WebAuthnChallenges => Set<WebAuthnChallenge>();
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<AccessTokenDenial> AccessTokenDenials => Set<AccessTokenDenial>();
     public DbSet<Student> Students => Set<Student>();
     public DbSet<Group> Groups => Set<Group>();
     public DbSet<Enrollment> Enrollments => Set<Enrollment>();
@@ -167,6 +169,28 @@ public sealed class EduCoreDbContext(
             e.HasIndex(x => x.PendingTokenHash).IsUnique();
             e.HasIndex(x => x.UserId);
             e.HasIndex(x => x.ExpiresAt);
+        });
+
+        b.Entity<RefreshToken>(e =>
+        {
+            e.ToTable("refresh_tokens", "identity");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.TokenHash).HasMaxLength(64).IsRequired();
+            e.Property(x => x.AccessJti).HasMaxLength(64);
+            e.HasIndex(x => x.TokenHash).IsUnique();
+            e.HasIndex(x => x.UserId);
+            e.HasIndex(x => x.SessionId);
+            e.HasIndex(x => x.ExpiresAt);
+        });
+
+        b.Entity<AccessTokenDenial>(e =>
+        {
+            e.ToTable("access_token_denials", "identity");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Jti).HasMaxLength(64).IsRequired();
+            e.HasIndex(x => x.Jti).IsUnique();
+            e.HasIndex(x => x.ExpiresAt);
+            e.HasIndex(x => x.UserId);
         });
 
         b.Entity<Membership>(e =>

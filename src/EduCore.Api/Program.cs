@@ -1,6 +1,14 @@
 using System.Threading.RateLimiting;
-using EduCore.Api.Endpoints;
+using EduCore.Api.Features.Academic.Routes;
+using EduCore.Api.Features.Auth.Routes;
+using EduCore.Api.Features.Exams.Routes;
+using EduCore.Api.Features.Finance.Routes;
+using EduCore.Api.Features.Learning.Routes;
+using EduCore.Api.Features.Platform.Routes;
+using EduCore.Api.Features.Subscriptions.Routes;
 using EduCore.Api.Infrastructure;
+using EduCore.Api.Infrastructure.Errors;
+using EduCore.Api.Infrastructure.Telemetry;
 using EduCore.Contracts.Common;
 using EduCore.Infrastructure;
 using EduCore.Infrastructure.Configuration;
@@ -9,6 +17,7 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
+using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -17,6 +26,7 @@ ProductionSecurityConfiguration.ValidateDatabaseForEnvironment(builder.Configura
 ProductionSecurityConfiguration.ValidateWebHostForEnvironment(builder.Configuration, builder.Environment);
 
 builder.Services.AddEduCoreInfrastructure(builder.Configuration);
+builder.Services.AddEduCoreApiFeatures();
 builder.Services.AddOpenApi("v1");
 builder.Services.AddHealthChecks()
     .AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
@@ -185,14 +195,23 @@ builder.Services.AddRateLimiter(options =>
 });
 
 var otlpEndpoint = builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"];
-if (!string.IsNullOrWhiteSpace(otlpEndpoint))
-{
-    builder.Services.AddOpenTelemetry()
-        .WithTracing(tracing => tracing
-            .AddAspNetCoreInstrumentation()
-            .AddHttpClientInstrumentation()
-            .AddOtlpExporter());
-}
+builder.Services.AddOpenTelemetry()
+    .WithMetrics(metrics =>
+    {
+        metrics.AddMeter(ErrorMetrics.MeterName);
+        if (!string.IsNullOrWhiteSpace(otlpEndpoint))
+        {
+            metrics.AddOtlpExporter();
+        }
+    })
+    .WithTracing(tracing =>
+    {
+        tracing.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation();
+        if (!string.IsNullOrWhiteSpace(otlpEndpoint))
+        {
+            tracing.AddOtlpExporter();
+        }
+    });
 
 var app = builder.Build();
 
@@ -206,7 +225,7 @@ if (!app.Environment.IsDevelopment())
     app.UseHsts();
 }
 
-app.UseMiddleware<ApiExceptionMiddleware>();
+app.UseMiddleware<ErrorMonitoringMiddleware>();
 
 app.UseRouting();
 
@@ -234,14 +253,14 @@ app.MapHealthChecks("/health/ready", new HealthCheckOptions
     ResponseWriter = PublicHealthResponseWriter.WriteAsync
 }).AllowAnonymous();
 
-app.MapAuthEndpoints();
-app.MapPlatformEndpoints();
-app.MapAcademicEndpoints();
-app.MapExamEndpoints();
-app.MapFinanceEndpoints();
-app.MapSubscriptionEndpoints();
-app.MapReportingEndpoints();
-app.MapLearningEndpoints();
+app.MapAuthRoutes();
+app.MapPlatformRoutes();
+app.MapAcademicRoutes();
+app.MapExamRoutes();
+app.MapFinanceRoutes();
+app.MapSubscriptionRoutes();
+app.MapReportingRoutes();
+app.MapLearningRoutes();
 
 app.Run();
 

@@ -48,6 +48,11 @@ public interface IAuthService
         CancellationToken cancellationToken);
     Task<SessionResponse?> ResolveSessionAsync(string sessionToken, CancellationToken cancellationToken);
     Task LogoutAsync(string sessionToken, CancellationToken cancellationToken);
+    /// <summary>DEMO 1 hybrid: password login that issues Bearer access + refresh bound to a server session.</summary>
+    Task<TokenResponse> IssueApiTokensAsync(TokenLoginRequest request, string? ip, string? userAgent, CancellationToken cancellationToken);
+    Task<TokenResponse> RefreshApiTokensAsync(string refreshToken, CancellationToken cancellationToken);
+    Task<SessionResponse?> ResolveBearerAsync(string accessToken, CancellationToken cancellationToken);
+    Task LogoutBearerAsync(string accessToken, CancellationToken cancellationToken);
     Task<AuthenticatedSession> SwitchTenantAsync(string sessionToken, Guid tenantId, CancellationToken cancellationToken);
     Task RequestPasswordResetAsync(string email, CancellationToken cancellationToken);
     Task ResetPasswordAsync(string token, string newPassword, CancellationToken cancellationToken);

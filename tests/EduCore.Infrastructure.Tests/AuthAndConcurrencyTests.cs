@@ -704,6 +704,7 @@ public sealed class AuthAndConcurrencyTests(PostgresFixture postgres) : IAsyncLi
             BypassForDevelopment = true
         });
         return new AuthService(db, options, webAuthnOptions, clock ?? postgres.Clock, new PasswordService(), new OpaqueTokenService(),
+            new JwtAccessTokenService(options),
             new PasswordPolicy(options), email ?? new RecordingEmailProvider(), new AuditWriter(db, postgres.Clock),
             subscription ?? new AllowedSubscriptionService(), context, CreateWebAuthnCeremony(webAuthnOptions),
             NullLogger<AuthService>.Instance);

@@ -1,4 +1,5 @@
 using EduCore.Infrastructure.BackgroundJobs;
+using EduCore.Infrastructure.CronJobs;
 
 namespace EduCore.Worker;
 
@@ -10,44 +11,17 @@ public sealed class Worker(
     private readonly string _workerId = $"{Environment.MachineName}:{Environment.ProcessId}";
     private readonly TimeSpan _idleDelay = TimeSpan.FromSeconds(
         Math.Clamp(configuration.GetValue("Worker:IdleSeconds", 5), 1, 60));
-    private DateTimeOffset _nextPaymentSweepAt;
-    private DateTimeOffset _nextPaidAmountRepairAt;
-    private DateTimeOffset _nextCleanupScheduleAt;
+    private readonly Dictionary<string, DateTimeOffset> _nextCronRun = new(StringComparer.Ordinal);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        logger.LogInformation("EduCore worker {WorkerId} started.", _workerId);
+        logger.LogInformation("EduCore worker {WorkerId} started (DEMO 1 cron + background jobs).", _workerId);
 
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                if (DateTimeOffset.UtcNow >= _nextPaymentSweepAt)
-                {
-                    await using var schedulerScope = scopeFactory.CreateAsyncScope();
-                    var scheduler = schedulerScope.ServiceProvider.GetRequiredService<PaymentReconciliationScheduler>();
-                    var scheduled = await scheduler.SchedulePendingAsync(stoppingToken);
-                    logger.LogInformation("Scheduled {Count} pending payment reconciliation checks.", scheduled);
-                    _nextPaymentSweepAt = DateTimeOffset.UtcNow.AddMinutes(15);
-                }
-
-                if (DateTimeOffset.UtcNow >= _nextPaidAmountRepairAt)
-                {
-                    await using var repairScope = scopeFactory.CreateAsyncScope();
-                    var repair = repairScope.ServiceProvider.GetRequiredService<InvoicePaidAmountRepairScheduler>();
-                    var scheduled = await repair.ScheduleAsync(stoppingToken);
-                    logger.LogInformation("Scheduled {Count} invoice paid_amount repair jobs.", scheduled);
-                    _nextPaidAmountRepairAt = DateTimeOffset.UtcNow.AddHours(1);
-                }
-
-                if (DateTimeOffset.UtcNow >= _nextCleanupScheduleAt)
-                {
-                    await using var cleanupScope = scopeFactory.CreateAsyncScope();
-                    var scheduler = cleanupScope.ServiceProvider.GetRequiredService<OperationalCleanupScheduler>();
-                    var scheduled = await scheduler.ScheduleDailyAsync(stoppingToken);
-                    logger.LogInformation("Operational retention cleanup job scheduled: {Scheduled}.", scheduled);
-                    _nextCleanupScheduleAt = DateTimeOffset.UtcNow.AddHours(1);
-                }
+                await RunDueCronJobsAsync(stoppingToken);
 
                 var processedAny = false;
 
@@ -97,5 +71,32 @@ public sealed class Worker(
         }
 
         logger.LogInformation("EduCore worker {WorkerId} stopped.", _workerId);
+    }
+
+    private async Task RunDueCronJobsAsync(CancellationToken stoppingToken)
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var cronJobs = scope.ServiceProvider.GetServices<ICronJob>().ToList();
+        var now = DateTimeOffset.UtcNow;
+
+        foreach (var cron in cronJobs)
+        {
+            if (_nextCronRun.TryGetValue(cron.Name, out var next) && now < next)
+            {
+                continue;
+            }
+
+            try
+            {
+                var scheduled = await cron.RunAsync(stoppingToken);
+                logger.LogInformation("Cron {CronName} scheduled {Count} unit(s).", cron.Name, scheduled);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogError(ex, "Cron {CronName} failed.", cron.Name);
+            }
+
+            _nextCronRun[cron.Name] = now.Add(cron.Interval);
+        }
     }
 }

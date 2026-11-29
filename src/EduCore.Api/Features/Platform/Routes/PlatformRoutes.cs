@@ -1,4 +1,5 @@
 using EduCore.Api.Infrastructure;
+using EduCore.Api.Infrastructure.Validation;
 using EduCore.Application.Abstractions;
 using EduCore.Application.Abstractions.Services;
 using EduCore.Contracts.Platform;
@@ -8,96 +9,95 @@ using EduCore.Infrastructure;
 using EduCore.Infrastructure.Options;
 using Microsoft.Extensions.Options;
 
-namespace EduCore.Api.Endpoints;
+using EduCore.Api.Features.Platform.Controllers;
 
-public static class PlatformEndpoints
+namespace EduCore.Api.Features.Platform.Routes;
+
+public static class PlatformRoutes
 {
-    public static IEndpointRouteBuilder MapPlatformEndpoints(this IEndpointRouteBuilder app)
+    public static IEndpointRouteBuilder MapPlatformRoutes(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/v1/platform").WithTags("Platform");
+        var group = app.MapGroup("/api/v1/platform").WithTags("Platform").WithFeatureValidation();
 
         group.MapPost("/tenants", async (
                 CreateTenantRequest request,
-                ITenantContextAccessor tenantContext,
-                ITenantProvisioningService provisioning,
-                IOptions<PlatformOptions> platformOptions,
+                PlatformController controller,
                 CancellationToken cancellationToken) =>
             {
-                var userId = tenantContext.UserId
+                var userId = controller.TenantContext.UserId
                     ?? throw new InvalidOperationException("The platform operator was not resolved.");
-                var result = await provisioning.ProvisionAsync(request, userId,
-                    platformOptions.Value.ExposeInvitationTokens, cancellationToken);
+                var result = await controller.Provisioning.ProvisionAsync(request, userId,
+                    controller.PlatformOptions.ExposeInvitationTokens, cancellationToken);
                 return Results.Created($"/api/v1/platform/tenants/{result.Tenant.Id}", result);
             })
             .RequirePlatformOperator()
             .WithSummary("Provision a tenant and atomically invite its owner. Platform team only.");
 
-        group.MapGet("/tenants", async (ITenantProvisioningService provisioning, CancellationToken cancellationToken) =>
-                Results.Ok(await provisioning.ListAsync(cancellationToken)))
+        group.MapGet("/tenants", async (PlatformController controller, CancellationToken cancellationToken) =>
+                Results.Ok(await controller.Provisioning.ListAsync(cancellationToken)))
             .RequirePlatformOperator();
 
         group.MapGet("/tenants/{tenantId:guid}", async (
                 Guid tenantId,
-                ITenantProvisioningService provisioning,
+                PlatformController controller,
                 CancellationToken cancellationToken) =>
             {
-                var tenant = await provisioning.GetAsync(tenantId, cancellationToken);
+                var tenant = await controller.Provisioning.GetAsync(tenantId, cancellationToken);
                 return tenant is null ? Results.NotFound() : Results.Ok(tenant);
             })
             .RequirePlatformOperator();
 
         group.MapGet("/audit-logs", async (
                 int? limit,
-                IPlatformService platform,
+                PlatformController controller,
                 CancellationToken cancellationToken) =>
-                Results.Ok(await platform.ListAuditLogsAsync(limit ?? 100, cancellationToken)))
+                Results.Ok(await controller.Platform.ListAuditLogsAsync(limit ?? 100, cancellationToken)))
             .RequirePlatformOperator();
 
         group.MapPost("/tenants/{tenantId:guid}/subscription", async (
                 Guid tenantId,
                 ChangeSubscriptionRequest request,
-                ITenantContextAccessor tenantContext,
-                ISubscriptionService subscriptions,
+                PlatformController controller,
                 CancellationToken cancellationToken) =>
             {
-                var userId = tenantContext.UserId
+                var userId = controller.TenantContext.UserId
                     ?? throw new InvalidOperationException("The platform operator was not resolved.");
-                return Results.Ok(await subscriptions.ChangeForTenantAsync(tenantId, request, userId, cancellationToken));
+                return Results.Ok(await controller.Subscriptions.ChangeForTenantAsync(tenantId, request, userId, cancellationToken));
             })
             .RequirePlatformOperator()
             .WithSummary("Assign a subscription plan to a tenant. Platform team only; tenant owners cannot raise their own entitlements.");
 
-        group.MapGet("/retention/policies", async (IRetentionService retention, CancellationToken cancellationToken) =>
-                Results.Ok(await retention.ListPoliciesAsync(cancellationToken)))
+        group.MapGet("/retention/policies", async (PlatformController controller, CancellationToken cancellationToken) =>
+                Results.Ok(await controller.Retention.ListPoliciesAsync(cancellationToken)))
             .RequirePlatformOperator();
 
         group.MapPost("/retention/policies", async (
                 CreateRetentionPolicyRequest request,
-                IRetentionService retention,
+                PlatformController controller,
                 CancellationToken cancellationToken) =>
-                Results.Ok(await retention.CreatePolicyAsync(request, cancellationToken)))
+                Results.Ok(await controller.Retention.CreatePolicyAsync(request, cancellationToken)))
             .RequirePlatformOperator();
 
         group.MapPost("/retention/runs", async (
                 RetentionRunRequest request,
-                IRetentionService retention,
+                PlatformController controller,
                 CancellationToken cancellationToken) =>
-                Results.Ok(await retention.RunAsync(request, cancellationToken)))
+                Results.Ok(await controller.Retention.RunAsync(request, cancellationToken)))
             .RequirePlatformOperator();
 
         group.MapGet("/retention/legal-holds", async (
                 Guid tenantId,
-                IRetentionService retention,
+                PlatformController controller,
                 CancellationToken cancellationToken) =>
-                Results.Ok(await retention.ListLegalHoldsAsync(tenantId, cancellationToken)))
+                Results.Ok(await controller.Retention.ListLegalHoldsAsync(tenantId, cancellationToken)))
             .RequirePlatformOperator();
 
         group.MapPost("/retention/legal-holds", async (
                 CreateLegalHoldRequest request,
-                IRetentionService retention,
+                PlatformController controller,
                 CancellationToken cancellationToken) =>
             {
-                var hold = await retention.CreateLegalHoldAsync(request, cancellationToken);
+                var hold = await controller.Retention.CreateLegalHoldAsync(request, cancellationToken);
                 return Results.Created($"/api/v1/platform/retention/legal-holds/{hold.Id}", hold);
             })
             .RequirePlatformOperator()
@@ -105,26 +105,25 @@ public static class PlatformEndpoints
 
         group.MapPost("/retention/legal-holds/{holdId:guid}/release", async (
                 Guid holdId,
-                IRetentionService retention,
+                PlatformController controller,
                 CancellationToken cancellationToken) =>
-                Results.Ok(await retention.ReleaseLegalHoldAsync(holdId, cancellationToken)))
+                Results.Ok(await controller.Retention.ReleaseLegalHoldAsync(holdId, cancellationToken)))
             .RequirePlatformOperator()
             .WithSummary("Release an audited legal hold.");
 
-        group.MapGet("/providers", (IOptions<ProviderOptions> options) =>
-                Results.Ok(DependencyInjection.DescribeProviders(options.Value)))
+        group.MapGet("/providers", (PlatformController controller) =>
+                Results.Ok(DependencyInjection.DescribeProviders(controller.ProviderOptions)))
             .RequirePlatformOperator()
             .WithSummary("Report provider configuration readiness without returning secrets.");
 
         group.MapPost("/users/{userId:guid}/disable", async (
                 Guid userId,
-                ITenantContextAccessor tenantContext,
-                IAuthService auth,
+                PlatformController controller,
                 CancellationToken cancellationToken) =>
             {
-                var actorUserId = tenantContext.UserId
+                var actorUserId = controller.TenantContext.UserId
                     ?? throw new InvalidOperationException("The platform operator was not resolved.");
-                return Results.Ok(await auth.DisableAccountAsync(userId, actorUserId, cancellationToken));
+                return Results.Ok(await controller.Auth.DisableAccountAsync(userId, actorUserId, cancellationToken));
             })
             .RequirePlatformOperator()
             .WithSummary("Disable a user account and revoke all of its active sessions.");

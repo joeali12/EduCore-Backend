@@ -1,24 +1,27 @@
 using EduCore.Api.Infrastructure;
+using EduCore.Api.Infrastructure.Validation;
 using EduCore.Application.Abstractions.Services;
 using EduCore.Contracts.Common;
 using EduCore.Contracts.Reporting;
 using EduCore.Contracts.Subscriptions;
 
-namespace EduCore.Api.Endpoints;
+using EduCore.Api.Features.Subscriptions.Controllers;
 
-public static class SubscriptionEndpoints
+namespace EduCore.Api.Features.Subscriptions.Routes;
+
+public static class SubscriptionRoutes
 {
-    public static IEndpointRouteBuilder MapSubscriptionEndpoints(this IEndpointRouteBuilder app)
+    public static IEndpointRouteBuilder MapSubscriptionRoutes(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/v1/subscription").WithTags("Subscriptions");
+        var group = app.MapGroup("/api/v1/subscription").WithTags("Subscriptions").WithFeatureValidation();
 
-        group.MapGet("/plans", async (ISubscriptionService subscriptions, CancellationToken cancellationToken) =>
-                Results.Ok(await subscriptions.ListPlansAsync(cancellationToken)))
+        group.MapGet("/plans", async (SubscriptionController controller, CancellationToken cancellationToken) =>
+                Results.Ok(await controller.Subscriptions.ListPlansAsync(cancellationToken)))
             .RequirePermission(PermissionNames.SubscriptionsRead);
 
-        group.MapGet("/", async (ISubscriptionService subscriptions, CancellationToken cancellationToken) =>
+        group.MapGet("/", async (SubscriptionController controller, CancellationToken cancellationToken) =>
             {
-                var subscription = await subscriptions.GetAsync(cancellationToken);
+                var subscription = await controller.Subscriptions.GetAsync(cancellationToken);
                 return subscription is null ? Results.NotFound() : Results.Ok(subscription);
             })
             .RequirePermission(PermissionNames.SubscriptionsRead);
@@ -26,29 +29,29 @@ public static class SubscriptionEndpoints
         return app;
     }
 
-    public static IEndpointRouteBuilder MapReportingEndpoints(this IEndpointRouteBuilder app)
+    public static IEndpointRouteBuilder MapReportingRoutes(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/v1/reports").WithTags("Reporting");
+        var group = app.MapGroup("/api/v1/reports").WithTags("Reporting").WithFeatureValidation();
 
-        group.MapGet("/dashboard", async (IReportingService reports, CancellationToken cancellationToken) =>
-                Results.Ok(await reports.GetDashboardAsync(cancellationToken)))
+        group.MapGet("/dashboard", async (SubscriptionController controller, CancellationToken cancellationToken) =>
+                Results.Ok(await controller.Reports.GetDashboardAsync(cancellationToken)))
             .RequirePermission(PermissionNames.ReportsRead);
 
         group.MapGet("/finance/monthly", async (
                 int? months,
-                IReportingService reports,
+                SubscriptionController controller,
                 CancellationToken cancellationToken) =>
-                Results.Ok(await reports.GetMonthlyFinanceAsync(months ?? 12, cancellationToken)))
+                Results.Ok(await controller.Reports.GetMonthlyFinanceAsync(months ?? 12, cancellationToken)))
             .RequirePermission(PermissionNames.ReportsRead);
 
         group.MapGet("/payments", async (
                 DateOnly? from,
                 DateOnly? to,
-                IReportingService reports,
+                SubscriptionController controller,
                 CancellationToken cancellationToken) =>
             {
                 var today = DateOnly.FromDateTime(DateTime.UtcNow);
-                return Results.Ok(await reports.GetPaymentReportAsync(from ?? new DateOnly(today.Year, today.Month, 1),
+                return Results.Ok(await controller.Reports.GetPaymentReportAsync(from ?? new DateOnly(today.Year, today.Month, 1),
                     to ?? today, cancellationToken));
             })
             .RequirePermission(PermissionNames.ReportsRead);
@@ -56,11 +59,11 @@ public static class SubscriptionEndpoints
         group.MapPost("/payments/export", async (
                 DateOnly? from,
                 DateOnly? to,
-                IReportingService reports,
+                SubscriptionController controller,
                 CancellationToken cancellationToken) =>
             {
                 var today = DateOnly.FromDateTime(DateTime.UtcNow);
-                var job = await reports.QueuePaymentExportAsync(from ?? new DateOnly(today.Year, today.Month, 1),
+                var job = await controller.Reports.QueuePaymentExportAsync(from ?? new DateOnly(today.Year, today.Month, 1),
                     to ?? today, cancellationToken);
                 return Results.Accepted($"/api/v1/reports/exports/{job.Id}", job);
             })
@@ -69,9 +72,9 @@ public static class SubscriptionEndpoints
 
         group.MapGet("/exports/{id:guid}", async (
                 Guid id,
-                IReportingService reports,
+                SubscriptionController controller,
                 CancellationToken cancellationToken) =>
-                Results.Ok(await reports.GetExportAsync(id, cancellationToken, "report.payments.export")))
+                Results.Ok(await controller.Reports.GetExportAsync(id, cancellationToken, "report.payments.export")))
             .RequirePermission(PermissionNames.ReportsRead)
             .WithSummary("Poll an export job and receive a short-lived private download URL when ready.");
 

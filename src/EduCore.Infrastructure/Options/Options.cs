@@ -27,6 +27,30 @@ public sealed class AuthOptions
     public string CookieSameSite { get; set; } = "Lax";
     public bool ExposeDevelopmentTokens { get; set; }
     public string? PublicWebBaseUrl { get; set; }
+
+    /// <summary>DEMO 1: local signing secret for experimental access tokens. Generate with openssl rand -base64 48.</summary>
+    public string? AccessSecret { get; set; }
+
+    /// <summary>DEMO 1: local signing secret for experimental refresh tokens. Generate with openssl rand -base64 48.</summary>
+    public string? RefreshSecret { get; set; }
+
+    /// <summary>DEMO 1 hybrid JWT: access token lifetime in minutes (short-lived).</summary>
+    public int AccessTokenMinutes { get; set; } = 5;
+
+    /// <summary>DEMO 1 hybrid JWT: refresh token lifetime in minutes (experiment default 1).</summary>
+    public int RefreshTokenMinutes { get; set; } = 1;
+
+    /// <summary>When true and secrets are set, Bearer JWT API auth is enabled alongside cookies.</summary>
+    public bool JwtEnabled { get; set; } = true;
+}
+
+public sealed class AiServiceOptions
+{
+    public const string SectionName = "AiService";
+    public string BaseUrl { get; set; } = "http://localhost:8000";
+    public int TimeoutSeconds { get; set; } = 60;
+    public bool Enabled { get; set; }
+    public string? InternalApiKey { get; set; }
 }
 
 public sealed class WebAuthnOptions

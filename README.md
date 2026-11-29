@@ -33,10 +33,12 @@ until a real domain + ACM/ALB exist.
 
 | Team | Where to look | Local expectation |
 | --- | --- | --- |
-| **Frontend** | `src/EduCore.Contracts`, OpenAPI (`/openapi/v1.json` in Development), `frontend-test/` | Call `http://localhost:8082`; session cookie `educore.sid` + CSRF header `X-CSRF-Token` on writes |
-| **Database** | EF migrations under `src/EduCore.Infrastructure/Persistence/Migrations`, `db/roles.sql`, `db/rls.sql` | Apply migrate then roles/RLS; app role is `educore_app` (no hard DELETE on `identity.users` / `identity.sessions`) |
-| **AI** | AI services + `Providers__*` in `.env.example` / appsettings | Use `Providers__Mode=Sandbox` or `Disabled` locally; Live needs a real OpenAI key later |
-| **Backend** | `src/`, `workers/`, `tests/` | Own API/worker behavior; keep CI/`dotnet test` green |
+| **Frontend** | Start at [`demos/share/`](demos/share/) (UI demo + handoff), then wire the **new** client to `src/EduCore.Contracts`, OpenAPI (`/openapi/v1.json` in Development), and `src/EduCore.Api/Features/` | Call `http://localhost:8082`; cookie `educore.sid` + CSRF `X-CSRF-Token`, or JWT per `DEMO-1.md` |
+| **Database** | Start at [`demos/share/HANDOFF-DATABASE.md`](demos/share/HANDOFF-DATABASE.md), then EF migrations under `src/EduCore.Infrastructure/Persistence/Migrations`, `db/roles.sql`, `db/rls.sql` | Apply migrate then roles/RLS; app role is `educore_app` (no hard DELETE on `identity.users` / `identity.sessions`) |
+| **AI** | Integrated in backend: `AiService`, `HttpAiProvider` / `OpenAiProvider`, plus `Providers__*` / `AiService__*` in `.env.example` | Use `Providers__Mode=Sandbox` or `Disabled` locally; Live needs a real OpenAI key later |
+| **Backend** | `src/`, `workers/`, `tests/`, `DEMO-1.md` | Own API/worker behavior; keep CI/`dotnet test` green |
+
+**Branch note (`demo/1-layered-api`):** this branch is backend + AI + integration handoff only. There is no frontend harness in-repo — new UI lives outside and integrates via contracts/API.
 
 **Shared local bring-up (every developer):**
 
@@ -143,8 +145,9 @@ complete provider configuration.
 ### Frontend-local payment path
 
 Compose/Development default to `Providers__Mode=Sandbox` without Paymob
-credentials → in-process `FakePaymentProvider` (no sockets, no charges). A small
-static harness lives in `frontend-test/` (serve on `http://localhost:5173`).
+credentials → in-process `FakePaymentProvider` (no sockets, no charges). Point the
+new frontend origin at `Auth__PublicWebBaseUrl` / `Cors__AllowedOrigins` (compose
+defaults include `http://localhost:5173` for a local UI server).
 
 ### Load test (local only)
 

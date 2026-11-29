@@ -35,27 +35,47 @@ public sealed class SessionMiddleware(RequestDelegate next)
             return;
         }
 
-        var token = context.GetSessionToken(authOptions.Value);
-        if (string.IsNullOrWhiteSpace(token))
+        var bearer = context.GetBearerAccessToken();
+        var cookieToken = context.GetSessionToken(authOptions.Value);
+        Contracts.Auth.SessionResponse? session;
+
+        if (!string.IsNullOrWhiteSpace(bearer))
+        {
+            session = await authService.ResolveBearerAsync(bearer, context.RequestAborted);
+            if (session is null)
+            {
+                await ApiSecurity.Unauthorized("The access token has expired or is no longer valid.").ExecuteAsync(context);
+                return;
+            }
+
+            // Bearer API clients are not browser cookie sessions; CSRF does not apply.
+            context.Items[ApiSecurity.SessionItemKey] = session;
+            context.Items["educore.auth_mode"] = "bearer";
+            context.Response.Headers.CacheControl = "no-store";
+        }
+        else if (!string.IsNullOrWhiteSpace(cookieToken))
+        {
+            session = await authService.ResolveSessionAsync(cookieToken, context.RequestAborted);
+            if (session is null)
+            {
+                context.ClearAuthCookies();
+                await ApiSecurity.Unauthorized("The session has expired or is no longer valid.").ExecuteAsync(context);
+                return;
+            }
+
+            context.Items[ApiSecurity.SessionItemKey] = session;
+            context.Items["educore.auth_mode"] = "cookie";
+            context.Response.Headers.CacheControl = "no-store";
+
+            if (IsUnsafe(context.Request.Method) && !context.ValidateCsrf())
+            {
+                await ApiSecurity.CsrfFailed().ExecuteAsync(context);
+                return;
+            }
+        }
+        else
         {
             await ApiSecurity.Unauthorized().ExecuteAsync(context);
-            return;
-        }
-
-        var session = await authService.ResolveSessionAsync(token, context.RequestAborted);
-        if (session is null)
-        {
-            context.ClearAuthCookies();
-            await ApiSecurity.Unauthorized("The session has expired or is no longer valid.").ExecuteAsync(context);
-            return;
-        }
-
-        context.Items[ApiSecurity.SessionItemKey] = session;
-        context.Response.Headers.CacheControl = "no-store";
-
-        if (IsUnsafe(context.Request.Method) && !context.ValidateCsrf())
-        {
-            await ApiSecurity.CsrfFailed().ExecuteAsync(context);
             return;
         }
 

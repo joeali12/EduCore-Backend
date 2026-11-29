@@ -1,68 +1,71 @@
 using System.Text;
 using EduCore.Api.Infrastructure;
+using EduCore.Api.Infrastructure.Validation;
 using EduCore.Application.Abstractions.Services;
 using EduCore.Contracts.Common;
 using EduCore.Contracts.Finance;
 
-namespace EduCore.Api.Endpoints;
+using EduCore.Api.Features.Finance.Controllers;
 
-public static class FinanceEndpoints
+namespace EduCore.Api.Features.Finance.Routes;
+
+public static class FinanceRoutes
 {
-    public static IEndpointRouteBuilder MapFinanceEndpoints(this IEndpointRouteBuilder app)
+    public static IEndpointRouteBuilder MapFinanceRoutes(this IEndpointRouteBuilder app)
     {
-        var invoices = app.MapGroup("/api/v1/invoices").WithTags("Finance");
+        var invoices = app.MapGroup("/api/v1/invoices").WithTags("Finance").WithFeatureValidation();
 
         invoices.MapGet("/", async (
                 string? cursor,
                 int? limit,
                 string? status,
-                IFinanceService finance,
+                FinanceController controller,
                 CancellationToken cancellationToken) =>
-                Results.Ok(await finance.ListInvoicesAsync(cursor, limit ?? 50, status, cancellationToken)))
+                Results.Ok(await controller.Finance.ListInvoicesAsync(cursor, limit ?? 50, status, cancellationToken)))
             .RequirePermission(PermissionNames.FinanceRead);
 
         invoices.MapGet("/{id:guid}", async (
                 Guid id,
-                IFinanceService finance,
+                FinanceController controller,
                 CancellationToken cancellationToken) =>
-                Results.Ok(await finance.GetInvoiceAsync(id, cancellationToken)))
+                Results.Ok(await controller.Finance.GetInvoiceAsync(id, cancellationToken)))
             .RequirePermission(PermissionNames.FinanceRead);
 
         invoices.MapPost("/", async (
                 CreateInvoiceRequest request,
-                IFinanceService finance,
+                FinanceController controller,
                 CancellationToken cancellationToken) =>
             {
-                var created = await finance.CreateInvoiceAsync(request, cancellationToken);
+                var created = await controller.Finance.CreateInvoiceAsync(request, cancellationToken);
                 return Results.Created($"/api/v1/invoices/{created.Id}", created);
             })
             .RequirePermission(PermissionNames.FinanceWrite);
 
         invoices.MapPost("/{id:guid}/void", async (
                 Guid id,
-                IFinanceService finance,
+                FinanceController controller,
                 CancellationToken cancellationToken) =>
-                Results.Ok(await finance.VoidInvoiceAsync(id, cancellationToken)))
+                Results.Ok(await controller.Finance.VoidInvoiceAsync(id, cancellationToken)))
             .RequirePermission(PermissionNames.FinanceWrite);
 
-        var payments = app.MapGroup("/api/v1/payments").WithTags("Finance");
+        var payments = app.MapGroup("/api/v1/payments").WithTags("Finance").WithFeatureValidation();
 
         payments.MapGet("/", async (
                 string? cursor,
                 int? limit,
-                IFinanceService finance,
+                FinanceController controller,
                 CancellationToken cancellationToken) =>
-                Results.Ok(await finance.ListPaymentsAsync(cursor, limit ?? 50, cancellationToken)))
+                Results.Ok(await controller.Finance.ListPaymentsAsync(cursor, limit ?? 50, cancellationToken)))
             .RequirePermission(PermissionNames.FinanceRead);
 
         payments.MapPost("/", async (
                 CreatePaymentRequest request,
                 HttpContext context,
-                IFinanceService finance,
+                FinanceController controller,
                 CancellationToken cancellationToken) =>
             {
                 var idempotencyKey = context.Request.Headers["Idempotency-Key"].ToString();
-                var created = await finance.CreatePaymentAsync(request, idempotencyKey, cancellationToken);
+                var created = await controller.Finance.CreatePaymentAsync(request, idempotencyKey, cancellationToken);
                 return Results.Created($"/api/v1/payments/{created.Id}", created);
             })
             .RequirePermission(PermissionNames.FinanceWrite)
@@ -72,37 +75,37 @@ public static class FinanceEndpoints
                 Guid id,
                 ReversePaymentRequest request,
                 HttpContext context,
-                IFinanceService finance,
+                FinanceController controller,
                 CancellationToken cancellationToken) =>
             {
                 var idempotencyKey = context.Request.Headers["Idempotency-Key"].ToString();
-                return Results.Ok(await finance.ReversePaymentAsync(id, request, idempotencyKey, cancellationToken));
+                return Results.Ok(await controller.Finance.ReversePaymentAsync(id, request, idempotencyKey, cancellationToken));
             })
             .RequirePermission(PermissionNames.FinanceWrite)
             .WithSummary("Reverse a completed payment. Idempotency-Key is required.");
 
         payments.MapPost("/{id:guid}/receipt", async (
                 Guid id,
-                IFinanceService finance,
+                FinanceController controller,
                 CancellationToken cancellationToken) =>
             {
-                var receipt = await finance.CreateReceiptAsync(id, cancellationToken);
+                var receipt = await controller.Finance.CreateReceiptAsync(id, cancellationToken);
                 return Results.Created($"/api/v1/receipts/{receipt.Id}", receipt);
             })
             .RequirePermission(PermissionNames.FinanceWrite);
 
         payments.MapPost("/attempts/{attemptId:guid}/reconcile", async (
                 Guid attemptId,
-                IFinanceService finance,
+                FinanceController controller,
                 CancellationToken cancellationToken) =>
-                Results.Ok(await finance.ReconcilePaymentAttemptAsync(attemptId, cancellationToken)))
+                Results.Ok(await controller.Finance.ReconcilePaymentAttemptAsync(attemptId, cancellationToken)))
             .RequirePermission(PermissionNames.FinanceWrite)
             .WithSummary("Query the configured payment provider for this tenant's attempt and reconcile only a terminal verified result.");
 
         app.MapPost("/api/v1/payment-webhooks/{provider}", async (
                 string provider,
                 HttpContext context,
-                IFinanceService finance,
+                FinanceController controller,
                 CancellationToken cancellationToken) =>
             {
                 const int maxWebhookBytes = 512 * 1024;
@@ -135,7 +138,7 @@ public static class FinanceEndpoints
 
                 var signature = context.Request.Headers["X-Paymob-Signature"].FirstOrDefault()
                     ?? context.Request.Query["hmac"].FirstOrDefault();
-                var result = await finance.ProcessWebhookAsync(provider, rawBody, signature, cancellationToken);
+                var result = await controller.Finance.ProcessWebhookAsync(provider, rawBody, signature, cancellationToken);
                 return result.Status == "Rejected"
                     ? Results.Json(new ApiError("WEBHOOK_SIGNATURE_INVALID", "The provider signature could not be verified."),
                         statusCode: StatusCodes.Status400BadRequest)
@@ -143,39 +146,39 @@ public static class FinanceEndpoints
             })
             .AllowPublic()
             .RequireRateLimiting("webhook")
-            .WithTags("Finance")
+            .WithTags("Finance").WithFeatureValidation()
             .WithSummary("Receive an idempotent, signature-verified payment provider webhook.");
 
-        var expenses = app.MapGroup("/api/v1/expenses").WithTags("Finance");
+        var expenses = app.MapGroup("/api/v1/expenses").WithTags("Finance").WithFeatureValidation();
 
         expenses.MapGet("/", async (
                 string? cursor,
                 int? limit,
-                IFinanceService finance,
+                FinanceController controller,
                 CancellationToken cancellationToken) =>
-                Results.Ok(await finance.ListExpensesAsync(cursor, limit ?? 50, cancellationToken)))
+                Results.Ok(await controller.Finance.ListExpensesAsync(cursor, limit ?? 50, cancellationToken)))
             .RequirePermission(PermissionNames.FinanceRead);
 
         expenses.MapPost("/", async (
                 CreateExpenseRequest request,
-                IFinanceService finance,
+                FinanceController controller,
                 CancellationToken cancellationToken) =>
             {
-                var created = await finance.CreateExpenseAsync(request, cancellationToken);
+                var created = await controller.Finance.CreateExpenseAsync(request, cancellationToken);
                 return Results.Created($"/api/v1/expenses/{created.Id}", created);
             })
             .RequirePermission(PermissionNames.FinanceWrite);
 
         app.MapPost("/api/v1/reconciliations", async (
                 ReconciliationRequest request,
-                IFinanceService finance,
+                FinanceController controller,
                 CancellationToken cancellationToken) =>
             {
-                var created = await finance.RecordReconciliationAsync(request, cancellationToken);
+                var created = await controller.Finance.RecordReconciliationAsync(request, cancellationToken);
                 return Results.Created($"/api/v1/reconciliations/{created.Id}", created);
             })
             .RequirePermission(PermissionNames.FinanceWrite)
-            .WithTags("Finance");
+            .WithTags("Finance").WithFeatureValidation();
 
         return app;
     }

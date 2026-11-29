@@ -1,14 +1,17 @@
 using EduCore.Api.Infrastructure;
+using EduCore.Api.Infrastructure.Validation;
 using EduCore.Application.Abstractions.Services;
 using EduCore.Contracts.Academic;
 using EduCore.Contracts.Attendance;
 using EduCore.Contracts.Common;
 
-namespace EduCore.Api.Endpoints;
+using EduCore.Api.Features.Academic.Controllers;
 
-public static class AcademicEndpoints
+namespace EduCore.Api.Features.Academic.Routes;
+
+public static class AcademicRoutes
 {
-    public static IEndpointRouteBuilder MapAcademicEndpoints(this IEndpointRouteBuilder app)
+    public static IEndpointRouteBuilder MapAcademicRoutes(this IEndpointRouteBuilder app)
     {
         MapStudentEndpoints(app);
         MapGroupEndpoints(app);
@@ -18,30 +21,30 @@ public static class AcademicEndpoints
 
     private static void MapStudentEndpoints(IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/v1/students").WithTags("Students");
+        var group = app.MapGroup("/api/v1/students").WithTags("Students").WithFeatureValidation();
 
         group.MapGet("/", async (
                 string? cursor,
                 int? limit,
                 string? search,
-                IStudentService students,
+                AcademicController controller,
                 CancellationToken cancellationToken) =>
-                Results.Ok(await students.ListAsync(cursor, limit ?? 50, search, cancellationToken)))
+                Results.Ok(await controller.Students.ListAsync(cursor, limit ?? 50, search, cancellationToken)))
             .RequirePermission(PermissionNames.StudentsRead);
 
         group.MapGet("/{id:guid}", async (
                 Guid id,
-                IStudentService students,
+                AcademicController controller,
                 CancellationToken cancellationToken) =>
-                Results.Ok(await students.GetAsync(id, cancellationToken)))
+                Results.Ok(await controller.Students.GetAsync(id, cancellationToken)))
             .RequirePermission(PermissionNames.StudentsRead);
 
         group.MapPost("/", async (
                 CreateStudentRequest request,
-                IStudentService students,
+                AcademicController controller,
                 CancellationToken cancellationToken) =>
             {
-                var created = await students.CreateAsync(request, cancellationToken);
+                var created = await controller.Students.CreateAsync(request, cancellationToken);
                 return Results.Created($"/api/v1/students/{created.Id}", created);
             })
             .RequirePermission(PermissionNames.StudentsWrite);
@@ -49,24 +52,24 @@ public static class AcademicEndpoints
         group.MapPut("/{id:guid}", async (
                 Guid id,
                 UpdateStudentRequest request,
-                IStudentService students,
+                AcademicController controller,
                 CancellationToken cancellationToken) =>
-                Results.Ok(await students.UpdateAsync(id, request, cancellationToken)))
+                Results.Ok(await controller.Students.UpdateAsync(id, request, cancellationToken)))
             .RequirePermission(PermissionNames.StudentsWrite);
 
         group.MapDelete("/{id:guid}", async (
                 Guid id,
-                IStudentService students,
+                AcademicController controller,
                 CancellationToken cancellationToken) =>
             {
-                await students.ArchiveAsync(id, cancellationToken);
+                await controller.Students.ArchiveAsync(id, cancellationToken);
                 return Results.NoContent();
             })
             .RequirePermission(PermissionNames.StudentsWrite);
 
         group.MapPost("/import", async (
                 IFormFile file,
-                IStudentService students,
+                AcademicController controller,
                 CancellationToken cancellationToken) =>
             {
                 if (file.Length is <= 0 or > 10 * 1024 * 1024)
@@ -75,15 +78,15 @@ public static class AcademicEndpoints
                 }
 
                 await using var stream = file.OpenReadStream();
-                return Results.Ok(await students.ImportAsync(stream, cancellationToken));
+                return Results.Ok(await controller.Students.ImportAsync(stream, cancellationToken));
             })
             .RequirePermission(PermissionNames.StudentsWrite)
             .DisableAntiforgery()
             .WithSummary("Import students from an XLSX workbook.");
 
-        group.MapPost("/export", async (IStudentService students, CancellationToken cancellationToken) =>
+        group.MapPost("/export", async (AcademicController controller, CancellationToken cancellationToken) =>
             {
-                var job = await students.QueueExportAsync(cancellationToken);
+                var job = await controller.Students.QueueExportAsync(cancellationToken);
                 return Results.Accepted($"/api/v1/students/exports/{job.Id}", job);
             })
             .RequirePermission(PermissionNames.StudentsRead)
@@ -91,64 +94,64 @@ public static class AcademicEndpoints
 
         group.MapGet("/exports/{id:guid}", async (
                 Guid id,
-                IReportingService reports,
+                AcademicController controller,
                 CancellationToken cancellationToken) =>
-                Results.Ok(await reports.GetExportAsync(id, cancellationToken, "academic.students.export")))
+                Results.Ok(await controller.Reports.GetExportAsync(id, cancellationToken, "academic.students.export")))
             .RequirePermission(PermissionNames.StudentsRead)
             .WithSummary("Poll a student export and receive a short-lived private download URL when ready.");
     }
 
     private static void MapGroupEndpoints(IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/v1/groups").WithTags("Groups");
+        var group = app.MapGroup("/api/v1/groups").WithTags("Groups").WithFeatureValidation();
 
         group.MapGet("/", async (
                 string? cursor,
                 int? limit,
-                IGroupService groups,
+                AcademicController controller,
                 CancellationToken cancellationToken) =>
-                Results.Ok(await groups.ListAsync(cursor, limit ?? 50, cancellationToken)))
+                Results.Ok(await controller.Groups.ListAsync(cursor, limit ?? 50, cancellationToken)))
             .RequirePermission(PermissionNames.GroupsRead);
 
         group.MapGet("/{id:guid}", async (
                 Guid id,
-                IGroupService groups,
+                AcademicController controller,
                 CancellationToken cancellationToken) =>
-                Results.Ok(await groups.GetAsync(id, cancellationToken)))
+                Results.Ok(await controller.Groups.GetAsync(id, cancellationToken)))
             .RequirePermission(PermissionNames.GroupsRead);
 
         group.MapPost("/", async (
                 CreateGroupRequest request,
-                IGroupService groups,
+                AcademicController controller,
                 CancellationToken cancellationToken) =>
             {
-                var created = await groups.CreateAsync(request, cancellationToken);
+                var created = await controller.Groups.CreateAsync(request, cancellationToken);
                 return Results.Created($"/api/v1/groups/{created.Id}", created);
             })
             .RequirePermission(PermissionNames.GroupsWrite);
 
         group.MapGet("/{groupId:guid}/sessions", async (
                 Guid groupId,
-                IGroupService groups,
+                AcademicController controller,
                 CancellationToken cancellationToken) =>
-                Results.Ok(await groups.ListSessionsAsync(groupId, cancellationToken)))
+                Results.Ok(await controller.Groups.ListSessionsAsync(groupId, cancellationToken)))
             .RequirePermission(PermissionNames.GroupsRead);
 
         group.MapPost("/{groupId:guid}/sessions", async (
                 Guid groupId,
                 CreateClassSessionRequest request,
-                IGroupService groups,
+                AcademicController controller,
                 CancellationToken cancellationToken) =>
-                Results.Ok(await groups.CreateSessionAsync(groupId, request, cancellationToken)))
+                Results.Ok(await controller.Groups.CreateSessionAsync(groupId, request, cancellationToken)))
             .RequirePermission(PermissionNames.GroupsWrite);
 
         group.MapPost("/{groupId:guid}/enrollments", async (
                 Guid groupId,
                 EnrollmentRequest request,
-                IGroupService groups,
+                AcademicController controller,
                 CancellationToken cancellationToken) =>
             {
-                await groups.EnrollAsync(groupId, request.StudentId, cancellationToken);
+                await controller.Groups.EnrollAsync(groupId, request.StudentId, cancellationToken);
                 return Results.NoContent();
             })
             .RequirePermission(PermissionNames.GroupsWrite);
@@ -156,20 +159,20 @@ public static class AcademicEndpoints
 
     private static void MapAttendanceEndpoints(IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/v1/attendance").WithTags("Attendance");
+        var group = app.MapGroup("/api/v1/attendance").WithTags("Attendance").WithFeatureValidation();
 
         group.MapPost("/", async (
                 UpsertAttendanceRequest request,
-                IAttendanceService attendance,
+                AcademicController controller,
                 CancellationToken cancellationToken) =>
-                Results.Ok(await attendance.UpsertAsync(request, cancellationToken)))
+                Results.Ok(await controller.Attendance.UpsertAsync(request, cancellationToken)))
             .RequirePermission(PermissionNames.AttendanceWrite);
 
         group.MapGet("/class-sessions/{classSessionId:guid}", async (
                 Guid classSessionId,
-                IAttendanceService attendance,
+                AcademicController controller,
                 CancellationToken cancellationToken) =>
-                Results.Ok(await attendance.ListBySessionAsync(classSessionId, cancellationToken)))
+                Results.Ok(await controller.Attendance.ListBySessionAsync(classSessionId, cancellationToken)))
             .RequirePermission(PermissionNames.AttendanceRead);
     }
 }

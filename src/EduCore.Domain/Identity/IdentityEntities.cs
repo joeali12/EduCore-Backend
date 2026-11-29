@@ -107,3 +107,25 @@ public sealed class WebAuthnChallenge : GlobalEntity
     public DateTimeOffset ExpiresAt { get; set; }
     public DateTimeOffset? ConsumedAt { get; set; }
 }
+
+/// <summary>DEMO 1: opaque refresh tokens for hybrid Bearer JWT API clients.</summary>
+public sealed class RefreshToken : GlobalEntity
+{
+    public Guid UserId { get; set; }
+    public Guid SessionId { get; set; }
+    public string TokenHash { get; set; } = string.Empty;
+    public string? AccessJti { get; set; }
+    public Guid? FamilyId { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset? RevokedAt { get; set; }
+    public DateTimeOffset? ReplacedAt { get; set; }
+}
+
+/// <summary>DEMO 1: revoked access JWT ids so logout kills Bearer access before natural expiry.</summary>
+public sealed class AccessTokenDenial : GlobalEntity
+{
+    public string Jti { get; set; } = string.Empty;
+    public Guid UserId { get; set; }
+    public Guid? SessionId { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+}

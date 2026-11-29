@@ -60,3 +60,16 @@ public sealed record DisableAccountResponse(
     Guid UserId,
     DateTimeOffset DisabledAt,
     int RevokedSessionCount);
+
+/// <summary>DEMO 1 hybrid: password login that returns Bearer access + refresh (no session cookie required).</summary>
+public sealed record TokenLoginRequest(string Email, string Password, Guid? TenantId = null);
+
+public sealed record RefreshTokenRequest(string RefreshToken);
+
+public sealed record TokenResponse(
+    string AccessToken,
+    string RefreshToken,
+    string TokenType,
+    DateTimeOffset AccessExpiresAt,
+    DateTimeOffset RefreshExpiresAt,
+    SessionResponse Session);

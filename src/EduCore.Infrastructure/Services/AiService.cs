@@ -203,11 +203,24 @@ public sealed class AiService(
                         UpdatedAt = now
                     };
                     db.Exams.Add(exam);
+                }
 
+                // Prefer tracked entities: newly added questions are not visible to a
+                // DB query until SaveChanges, so Local must be consulted first.
+                var questions = db.ExamQuestions.Local
+                    .Where(x => x.ExamId == exam.Id)
+                    .ToList();
+                if (questions.Count == 0)
+                {
+                    questions = await db.ExamQuestions.Where(x => x.ExamId == exam.Id).ToListAsync(cancellationToken);
+                }
+
+                if (questions.Count == 0)
+                {
                     var sortOrder = 1;
                     foreach (var question in output.Questions)
                     {
-                        db.ExamQuestions.Add(new ExamQuestion
+                        var entity = new ExamQuestion
                         {
                             TenantId = job.TenantId,
                             ExamId = exam.Id,
@@ -217,11 +230,21 @@ public sealed class AiService(
                             AnswerKey = question.AnswerKey,
                             CreatedAt = now,
                             UpdatedAt = now
-                        });
+                        };
+                        db.ExamQuestions.Add(entity);
+                        questions.Add(entity);
+                    }
+
+                    if (exam.Status == ExamStatus.Draft)
+                    {
+                        exam.Title = output.Title;
+                        exam.Instructions = output.Instructions;
+                        exam.Source = ExamSource.Ai;
+                        exam.AiJobId ??= job.Id;
+                        exam.UpdatedAt = now;
                     }
                 }
 
-                var questions = await db.ExamQuestions.Where(x => x.ExamId == exam.Id).ToListAsync(cancellationToken);
                 if (questions.Count == 0)
                 {
                     throw new DomainException("AI_OUTPUT_INVALID", "The AI draft has no questions to approve.");

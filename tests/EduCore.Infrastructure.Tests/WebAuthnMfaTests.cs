@@ -129,6 +129,7 @@ public sealed class WebAuthnMfaTests(PostgresFixture postgres) : IAsyncLifetime
             clock ?? postgres.Clock,
             new PasswordService(),
             new OpaqueTokenService(),
+            new JwtAccessTokenService(authOptions),
             new PasswordPolicy(authOptions),
             new NoEmailProvider(),
             new AuditWriter(db, clock ?? postgres.Clock),

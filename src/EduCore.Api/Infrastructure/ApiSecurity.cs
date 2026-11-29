@@ -32,6 +32,20 @@ public static class ApiSecurity
     public static string? GetSessionToken(this HttpContext context, AuthOptions options) =>
         context.Request.Cookies[context.SessionCookieName(options)];
 
+    /// <summary>DEMO 1 hybrid: Bearer access token from Authorization header (API clients).</summary>
+    public static string? GetBearerAccessToken(this HttpContext context)
+    {
+        var header = context.Request.Headers.Authorization.ToString();
+        if (string.IsNullOrWhiteSpace(header) ||
+            !header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var token = header["Bearer ".Length..].Trim();
+        return string.IsNullOrWhiteSpace(token) ? null : token;
+    }
+
     public static void SetSessionCookie(this HttpContext context, string token, DateTimeOffset expiresAt, AuthOptions options)
     {
         context.Response.Cookies.Append(context.SessionCookieName(options), token, new CookieOptions

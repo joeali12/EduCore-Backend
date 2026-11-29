@@ -1,4 +1,5 @@
 using EduCore.Api.Infrastructure;
+using EduCore.Api.Infrastructure.Validation;
 using EduCore.Application.Abstractions;
 using EduCore.Application.Abstractions.Services;
 using EduCore.Contracts.Auth;
@@ -7,31 +8,31 @@ using EduCore.Infrastructure.Authentication;
 using EduCore.Infrastructure.Options;
 using Microsoft.Extensions.Options;
 
-namespace EduCore.Api.Endpoints;
+using EduCore.Api.Features.Auth.Controllers;
 
-public static class AuthEndpoints
+namespace EduCore.Api.Features.Auth.Routes;
+
+public static class AuthRoutes
 {
-    public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder app)
+    public static IEndpointRouteBuilder MapAuthRoutes(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/v1/auth").WithTags("Auth");
+        var group = app.MapGroup("/api/v1/auth").WithTags("Auth").WithFeatureValidation();
 
         group.MapPost("/login", async (
                 LoginRequest request,
                 HttpContext context,
-                IAuthService auth,
-                AccountRateLimiter rateLimiter,
-                IOptions<AuthOptions> options,
+                AuthController controller,
                 CancellationToken cancellationToken) =>
             {
-                if (!rateLimiter.TryAcquire(AccountRateLimiter.KeyForEmail(request.Email),
-                        options.Value.LoginPerAccountPerMinute, TimeSpan.FromMinutes(1)))
+                if (!controller.RateLimiter.TryAcquire(AccountRateLimiter.KeyForEmail(request.Email),
+                        controller.Options.LoginPerAccountPerMinute, TimeSpan.FromMinutes(1)))
                 {
-                    return RateLimited();
+                    return AuthController.RateLimited();
                 }
 
                 var ip = context.Connection.RemoteIpAddress?.ToString();
                 var userAgent = context.Request.Headers.UserAgent.ToString();
-                var result = await auth.LoginAsync(request, ip, userAgent, cancellationToken);
+                var result = await controller.Auth.LoginAsync(request, ip, userAgent, cancellationToken);
                 if (result.MfaRequired)
                 {
                     return Results.Ok(new LoginHttpResponse(
@@ -44,7 +45,7 @@ public static class AuthEndpoints
 
                 var session = result.Session
                     ?? throw new InvalidOperationException("Login completed without a session.");
-                context.SetSessionCookie(session.SessionToken, session.ExpiresAt, options.Value);
+                context.SetSessionCookie(session.SessionToken, session.ExpiresAt, controller.Options);
                 context.IssueCsrfCookie();
                 return Results.Ok(new LoginHttpResponse(session.Session, session.ExpiresAt));
             })
@@ -52,22 +53,60 @@ public static class AuthEndpoints
             .RequireRateLimiting("login")
             .WithSummary("Start a server-side session and set the session cookie. The session token is cookie-only.");
 
-        group.MapPost("/logout", async (
+        group.MapPost("/token", async (
+                TokenLoginRequest request,
                 HttpContext context,
-                IAuthService auth,
-                IOptions<AuthOptions> options,
+                AuthController controller,
                 CancellationToken cancellationToken) =>
             {
-                var token = context.GetSessionToken(options.Value);
+                if (!controller.RateLimiter.TryAcquire(AccountRateLimiter.KeyForEmail(request.Email),
+                        controller.Options.LoginPerAccountPerMinute, TimeSpan.FromMinutes(1)))
+                {
+                    return AuthController.RateLimited();
+                }
+
+                var ip = context.Connection.RemoteIpAddress?.ToString();
+                var userAgent = context.Request.Headers.UserAgent.ToString();
+                var tokens = await controller.Auth.IssueApiTokensAsync(request, ip, userAgent, cancellationToken);
+                return Results.Ok(tokens);
+            })
+            .AllowPublic()
+            .RequireRateLimiting("login")
+            .WithSummary("DEMO 1 hybrid: issue Bearer access + refresh tokens (no session cookie).");
+
+        group.MapPost("/refresh", async (
+                RefreshTokenRequest request,
+                AuthController controller,
+                CancellationToken cancellationToken) =>
+            {
+                var tokens = await controller.Auth.RefreshApiTokensAsync(request.RefreshToken, cancellationToken);
+                return Results.Ok(tokens);
+            })
+            .AllowPublic()
+            .RequireRateLimiting("login")
+            .WithSummary("DEMO 1 hybrid: rotate refresh token and mint a new access token.");
+
+        group.MapPost("/logout", async (
+                HttpContext context,
+                AuthController controller,
+                CancellationToken cancellationToken) =>
+            {
+                var bearer = context.GetBearerAccessToken();
+                if (!string.IsNullOrWhiteSpace(bearer))
+                {
+                    await controller.Auth.LogoutBearerAsync(bearer, cancellationToken);
+                }
+
+                var token = context.GetSessionToken(controller.Options);
                 if (!string.IsNullOrWhiteSpace(token))
                 {
-                    await auth.LogoutAsync(token, cancellationToken);
+                    await controller.Auth.LogoutAsync(token, cancellationToken);
                 }
 
                 context.ClearAuthCookies();
                 return Results.NoContent();
             })
-            .WithSummary("Revoke the current session.");
+            .WithSummary("Revoke the current cookie session and/or Bearer access (denylist + refresh revoke).");
 
         group.MapGet("/session", (HttpContext context) =>
             {
@@ -88,14 +127,13 @@ public static class AuthEndpoints
         group.MapPost("/switch-tenant", async (
                 SwitchTenantRequest request,
                 HttpContext context,
-                IAuthService auth,
-                IOptions<AuthOptions> options,
+                AuthController controller,
                 CancellationToken cancellationToken) =>
             {
-                var token = context.GetSessionToken(options.Value)
+                var token = context.GetSessionToken(controller.Options)
                     ?? throw new InvalidOperationException("The session was not resolved.");
-                var result = await auth.SwitchTenantAsync(token, request.TenantId, cancellationToken);
-                context.SetSessionCookie(result.SessionToken, result.ExpiresAt, options.Value);
+                var result = await controller.Auth.SwitchTenantAsync(token, request.TenantId, cancellationToken);
+                context.SetSessionCookie(result.SessionToken, result.ExpiresAt, controller.Options);
                 context.IssueCsrfCookie();
                 return Results.Ok(new LoginHttpResponse(result.Session, result.ExpiresAt));
             })
@@ -103,18 +141,16 @@ public static class AuthEndpoints
 
         group.MapPost("/forgot-password", async (
                 ForgotPasswordRequest request,
-                IAuthService auth,
-                AccountRateLimiter rateLimiter,
-                IOptions<AuthOptions> options,
+                AuthController controller,
                 CancellationToken cancellationToken) =>
             {
-                if (!rateLimiter.TryAcquire(AccountRateLimiter.KeyForEmail(request.Email),
-                        options.Value.ResetPerAccountPerHour, TimeSpan.FromHours(1)))
+                if (!controller.RateLimiter.TryAcquire(AccountRateLimiter.KeyForEmail(request.Email),
+                        controller.Options.ResetPerAccountPerHour, TimeSpan.FromHours(1)))
                 {
-                    return RateLimited();
+                    return AuthController.RateLimited();
                 }
 
-                await auth.RequestPasswordResetAsync(request.Email, cancellationToken);
+                await controller.Auth.RequestPasswordResetAsync(request.Email, cancellationToken);
                 return Results.Accepted();
             })
             .AllowPublic()
@@ -123,18 +159,16 @@ public static class AuthEndpoints
 
         group.MapPost("/reset-password", async (
                 ResetPasswordRequest request,
-                IAuthService auth,
-                AccountRateLimiter rateLimiter,
-                IOptions<AuthOptions> options,
+                AuthController controller,
                 CancellationToken cancellationToken) =>
             {
-                if (!rateLimiter.TryAcquire(AccountRateLimiter.KeyForToken(request.Token),
-                        options.Value.ResetPerAccountPerHour, TimeSpan.FromHours(1)))
+                if (!controller.RateLimiter.TryAcquire(AccountRateLimiter.KeyForToken(request.Token),
+                        controller.Options.ResetPerAccountPerHour, TimeSpan.FromHours(1)))
                 {
-                    return RateLimited();
+                    return AuthController.RateLimited();
                 }
 
-                await auth.ResetPasswordAsync(request.Token, request.NewPassword, cancellationToken);
+                await controller.Auth.ResetPasswordAsync(request.Token, request.NewPassword, cancellationToken);
                 return Results.NoContent();
             })
             .AllowPublic()
@@ -143,56 +177,49 @@ public static class AuthEndpoints
 
         group.MapPost("/accept-invitation", async (
                 AcceptInvitationRequest request,
-                IAuthService auth,
-                AccountRateLimiter rateLimiter,
-                IOptions<AuthOptions> options,
+                AuthController controller,
                 CancellationToken cancellationToken) =>
             {
-                if (!rateLimiter.TryAcquire(AccountRateLimiter.KeyForToken(request.Token),
-                        options.Value.ResetPerAccountPerHour, TimeSpan.FromHours(1)))
+                if (!controller.RateLimiter.TryAcquire(AccountRateLimiter.KeyForToken(request.Token),
+                        controller.Options.ResetPerAccountPerHour, TimeSpan.FromHours(1)))
                 {
-                    return RateLimited();
+                    return AuthController.RateLimited();
                 }
 
-                await auth.AcceptInvitationAsync(request.Token, request.FullName, request.Password, cancellationToken);
+                await controller.Auth.AcceptInvitationAsync(request.Token, request.FullName, request.Password, cancellationToken);
                 return Results.NoContent();
             })
             .AllowPublic()
             .RequireRateLimiting("password-reset")
             .WithSummary("Accept an invitation and set the account password.");
 
-        group.MapGet("/memberships", async (
-                ITenantContextAccessor tenantContext,
-                IAuthService auth,
+        group.MapGet("/memberships", async (AuthController controller,
                 CancellationToken cancellationToken) =>
             {
-                var tenantId = tenantContext.TenantId
+                var tenantId = controller.TenantContext.TenantId
                     ?? throw new InvalidOperationException("The tenant was not resolved.");
-                return Results.Ok(await auth.ListMembershipsAsync(tenantId, cancellationToken));
+                return Results.Ok(await controller.Auth.ListMembershipsAsync(tenantId, cancellationToken));
             })
             .RequirePermission(PermissionNames.UsersManage)
             .WithSummary("List memberships in the active tenant.");
 
         group.MapPost("/invitations", async (
                 CreateInvitationRequest request,
-                ITenantContextAccessor tenantContext,
-                IAuthService auth,
-                AccountRateLimiter rateLimiter,
-                IOptions<AuthOptions> options,
+                AuthController controller,
                 CancellationToken cancellationToken) =>
             {
-                var tenantId = tenantContext.TenantId
+                var tenantId = controller.TenantContext.TenantId
                     ?? throw new InvalidOperationException("The tenant was not resolved.");
-                if (!rateLimiter.TryAcquire($"tenant:{tenantId:N}",
-                        options.Value.InvitationsPerTenantPerHour, TimeSpan.FromHours(1)))
+                if (!controller.RateLimiter.TryAcquire($"tenant:{tenantId:N}",
+                        controller.Options.InvitationsPerTenantPerHour, TimeSpan.FromHours(1)))
                 {
-                    return RateLimited();
+                    return AuthController.RateLimited();
                 }
 
-                var userId = tenantContext.UserId
+                var userId = controller.TenantContext.UserId
                     ?? throw new InvalidOperationException("The user was not resolved.");
-                var invitation = await auth.CreateInvitationAsync(tenantId, request, userId,
-                    options.Value.ExposeDevelopmentTokens, cancellationToken);
+                var invitation = await controller.Auth.CreateInvitationAsync(tenantId, request, userId,
+                    controller.Options.ExposeDevelopmentTokens, cancellationToken);
                 return Results.Ok(invitation);
             })
             .RequirePermission(PermissionNames.UsersManage)
@@ -201,15 +228,14 @@ public static class AuthEndpoints
         group.MapPatch("/memberships/{membershipId:guid}", async (
                 Guid membershipId,
                 UpdateMembershipRequest request,
-                ITenantContextAccessor tenantContext,
-                IAuthService auth,
+                AuthController controller,
                 CancellationToken cancellationToken) =>
             {
-                var tenantId = tenantContext.TenantId
+                var tenantId = controller.TenantContext.TenantId
                     ?? throw new InvalidOperationException("The tenant was not resolved.");
-                var userId = tenantContext.UserId
+                var userId = controller.TenantContext.UserId
                     ?? throw new InvalidOperationException("The user was not resolved.");
-                return Results.Ok(await auth.UpdateMembershipAsync(tenantId, membershipId, request, userId, cancellationToken));
+                return Results.Ok(await controller.Auth.UpdateMembershipAsync(tenantId, membershipId, request, userId, cancellationToken));
             })
             .RequirePermission(PermissionNames.UsersManage)
             .WithSummary("Change a membership role, permissions, or status.");
@@ -218,10 +244,10 @@ public static class AuthEndpoints
 
         webAuthn.MapPost("/register/options", async (
                 WebAuthnMfaTokenRequest request,
-                IAuthService auth,
+                AuthController controller,
                 CancellationToken cancellationToken) =>
             Results.Content(
-                await auth.GetWebAuthnRegisterOptionsAsync(request.MfaToken, cancellationToken),
+                await controller.Auth.GetWebAuthnRegisterOptionsAsync(request.MfaToken, cancellationToken),
                 "application/json"))
             .AllowPublic()
             .RequireRateLimiting("login")
@@ -229,10 +255,10 @@ public static class AuthEndpoints
 
         webAuthn.MapPost("/register/complete", async (
                 WebAuthnCeremonyCompleteRequest request,
-                IAuthService auth,
+                AuthController controller,
                 CancellationToken cancellationToken) =>
             {
-                await auth.CompleteWebAuthnRegisterAsync(request.MfaToken, request.CeremonyJson, cancellationToken);
+                await controller.Auth.CompleteWebAuthnRegisterAsync(request.MfaToken, request.CeremonyJson, cancellationToken);
                 return Results.NoContent();
             })
             .AllowPublic()
@@ -241,10 +267,10 @@ public static class AuthEndpoints
 
         webAuthn.MapPost("/assert/options", async (
                 WebAuthnMfaTokenRequest request,
-                IAuthService auth,
+                AuthController controller,
                 CancellationToken cancellationToken) =>
             Results.Content(
-                await auth.GetWebAuthnAssertOptionsAsync(request.MfaToken, cancellationToken),
+                await controller.Auth.GetWebAuthnAssertOptionsAsync(request.MfaToken, cancellationToken),
                 "application/json"))
             .AllowPublic()
             .RequireRateLimiting("login")
@@ -253,19 +279,18 @@ public static class AuthEndpoints
         webAuthn.MapPost("/assert/complete", async (
                 WebAuthnCeremonyCompleteRequest request,
                 HttpContext context,
-                IAuthService auth,
-                IOptions<AuthOptions> options,
+                AuthController controller,
                 CancellationToken cancellationToken) =>
             {
                 var ip = context.Connection.RemoteIpAddress?.ToString();
                 var userAgent = context.Request.Headers.UserAgent.ToString();
-                var session = await auth.CompleteWebAuthnAssertAsync(
+                var session = await controller.Auth.CompleteWebAuthnAssertAsync(
                     request.MfaToken,
                     request.CeremonyJson,
                     ip,
                     userAgent,
                     cancellationToken);
-                context.SetSessionCookie(session.SessionToken, session.ExpiresAt, options.Value);
+                context.SetSessionCookie(session.SessionToken, session.ExpiresAt, controller.Options);
                 context.IssueCsrfCookie();
                 return Results.Ok(new LoginHttpResponse(session.Session, session.ExpiresAt));
             })
@@ -275,8 +300,4 @@ public static class AuthEndpoints
 
         return app;
     }
-
-    private static IResult RateLimited() =>
-        Results.Json(new ApiError("RATE_LIMITED", "Too many requests. Try again later."),
-            statusCode: StatusCodes.Status429TooManyRequests);
 }

@@ -22,6 +22,7 @@ public sealed partial class AuthService(
     IClock clock,
     IPasswordService passwords,
     IOpaqueTokenService tokens,
+    JwtAccessTokenService jwtTokens,
     PasswordPolicy passwordPolicy,
     IEmailProvider email,
     IAuditWriter audit,
@@ -274,7 +275,9 @@ public sealed partial class AuthService(
             return;
         }
 
-        session.RevokedAt = clock.UtcNow;
+        var now = clock.UtcNow;
+        session.RevokedAt = now;
+        await RevokeRefreshTokensForSessionAsync(session.Id, now, denyAccessJtis: true, cancellationToken);
         await audit.WriteAsync(session.ActiveTenantId, session.UserId, AuditActorType.User, "auth.logout", "Session", session.Id,
             null, null, null, null, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);

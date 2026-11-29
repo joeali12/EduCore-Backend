@@ -5,6 +5,7 @@ using EduCore.Application.Abstractions.Services;
 using EduCore.Domain.Common;
 using EduCore.Infrastructure.Authentication;
 using EduCore.Infrastructure.BackgroundJobs;
+using EduCore.Infrastructure.CronJobs;
 using EduCore.Infrastructure.Options;
 using EduCore.Infrastructure.Persistence;
 using EduCore.Infrastructure.Providers;
@@ -26,8 +27,10 @@ public static class DependencyInjection
         services.AddWebAuthnFido2();
         services.Configure<PlatformOptions>(configuration.GetSection(PlatformOptions.SectionName));
         services.Configure<ProviderOptions>(configuration.GetSection(ProviderOptions.SectionName));
+        services.Configure<AiServiceOptions>(configuration.GetSection(AiServiceOptions.SectionName));
         services.Configure<FileOptions>(configuration.GetSection(FileOptions.SectionName));
         services.Configure<RetentionOptions>(configuration.GetSection(RetentionOptions.SectionName));
+        services.AddCronJobs();
 
         var connectionString = configuration[$"{PlatformOptions.SectionName}:ConnectionString"]
             ?? configuration.GetConnectionString("EduCore")
@@ -51,6 +54,7 @@ public static class DependencyInjection
         services.AddSingleton<AccountRateLimiter>();
         services.AddSingleton<IPasswordService, PasswordService>();
         services.AddSingleton<IOpaqueTokenService, OpaqueTokenService>();
+        services.AddSingleton<JwtAccessTokenService>();
         services.AddSingleton<PasswordPolicy>();
         services.AddScoped<IAuditWriter, AuditWriter>();
         services.AddScoped<IOutboxWriter, OutboxWriter>();
@@ -88,6 +92,27 @@ public static class DependencyInjection
         services.AddHttpClient("whatsapp", client => client.Timeout = TimeSpan.FromSeconds(30));
         services.AddHttpClient("openai", client => client.Timeout = TimeSpan.FromSeconds(120));
 
+        var aiServiceOptions = configuration.GetSection(AiServiceOptions.SectionName).Get<AiServiceOptions>() ?? new AiServiceOptions();
+        services.AddHttpClient("ai-service", client =>
+        {
+            var baseUrl = string.IsNullOrWhiteSpace(aiServiceOptions.BaseUrl)
+                ? "http://localhost:8000"
+                : aiServiceOptions.BaseUrl.TrimEnd('/') + "/";
+            client.BaseAddress = new Uri(baseUrl);
+            client.Timeout = TimeSpan.FromSeconds(Math.Clamp(aiServiceOptions.TimeoutSeconds, 10, 300));
+            client.DefaultRequestHeaders.Add("Accept", "application/json");
+        });
+
+        if (aiServiceOptions.Enabled &&
+            !configuration.GetValue<bool>("Hosting:IsDevelopmentOverride") &&
+            string.IsNullOrWhiteSpace(aiServiceOptions.InternalApiKey) &&
+            !string.Equals(configuration["ASPNETCORE_ENVIRONMENT"], "Development", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(configuration["DOTNET_ENVIRONMENT"], "Development", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                "AiService:Enabled is true but AiService:InternalApiKey is empty outside Development.");
+        }
+
         AddProviders(services, configuration);
         return services;
     }
@@ -95,11 +120,15 @@ public static class DependencyInjection
     private static void AddProviders(IServiceCollection services, IConfiguration configuration)
     {
         var providerOptions = configuration.GetSection(ProviderOptions.SectionName).Get<ProviderOptions>() ?? new ProviderOptions();
+        var aiServiceOptions = configuration.GetSection(AiServiceOptions.SectionName).Get<AiServiceOptions>() ?? new AiServiceOptions();
         var mode = providerOptions.Mode.Trim().ToLowerInvariant();
         if (mode is not ("disabled" or "sandbox" or "live"))
         {
             throw new InvalidOperationException("Providers:Mode must be 'Disabled', 'Sandbox', or 'Live'.");
         }
+
+        // DEMO 1: Http AI adapter registers without early-return so Paymob/SES/S3 stay available.
+        var useHttpAi = aiServiceOptions.Enabled && !string.IsNullOrWhiteSpace(aiServiceOptions.BaseUrl);
 
         if (mode == "live")
         {
@@ -129,7 +158,7 @@ public static class DependencyInjection
             services.AddSingleton<ISmsProvider, SmsMisrProvider>();
             services.AddSingleton<IWhatsAppProvider, MetaWhatsAppProvider>();
             services.AddSingleton<IObjectStorage, S3ObjectStorage>();
-            services.AddSingleton<IAiProvider, OpenAiProvider>();
+            RegisterAiProvider(services, useHttpAi, preferOpenAi: true);
             return;
         }
 
@@ -178,6 +207,24 @@ public static class DependencyInjection
         {
             services.AddSingleton<IPaymentProvider, DisabledPaymentProvider>();
         }
+
+        RegisterAiProvider(services, useHttpAi, preferOpenAi: false);
+    }
+
+    private static void RegisterAiProvider(IServiceCollection services, bool useHttpAi, bool preferOpenAi)
+    {
+        if (useHttpAi)
+        {
+            services.AddSingleton<IAiProvider, HttpAiProvider>();
+            return;
+        }
+
+        if (preferOpenAi)
+        {
+            services.AddSingleton<IAiProvider, OpenAiProvider>();
+            return;
+        }
+
         services.AddSingleton<IAiProvider, DisabledAiProvider>();
     }
 
