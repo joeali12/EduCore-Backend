@@ -90,7 +90,15 @@ public sealed class OwnerActAsTests(PostgresFixture postgres) : IAsyncLifetime
         var listed = await groups.ListAsync(null, 50, CancellationToken.None);
         Assert.Equal(groupA, Assert.Single(listed.Items).Id);
 
-        await Assert.ThrowsAsync<DomainException>(() =>
-            actAs.ApplyAsync(session with { UserId = teacherA, Role = "Teacher" }, teacherB, CancellationToken.None));
+        // Pure teacher session (no owner RealUserId) cannot act as another teacher.
+        context.Clear();
+        context.SetUser(teacherA, false);
+        context.SetTenant(tenantId, 1, PermissionCatalog.ForRole(MembershipRole.Teacher));
+        var teacherSession = new SessionResponse(
+            teacherA, "ar@test", "Arabic Teacher", tenantId, "ActAs Center", "Teacher",
+            PermissionCatalog.ForRole(MembershipRole.Teacher).ToArray(), [], false);
+        var denied = await Assert.ThrowsAsync<DomainException>(() =>
+            actAs.ApplyAsync(teacherSession, teacherB, CancellationToken.None));
+        Assert.Equal("OWNER_REQUIRED", denied.Code);
     }
 }
