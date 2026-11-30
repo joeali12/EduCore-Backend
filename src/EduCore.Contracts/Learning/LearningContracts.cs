@@ -1,6 +1,18 @@
 namespace EduCore.Contracts.Learning;
 
-public sealed record CreateAiExamRequest(Guid GroupId, string Subject, string Topic, int QuestionCount, decimal TotalMarks, string? Instructions);
+/// <summary>
+/// Queues a teacher AI exam draft on .NET. Interactive student quiz + hint chat
+/// are owned by EduCore-AI-Final, not this API.
+/// Optional <paramref name="SourceMaterial"/> is forwarded S2S for grounded generation.
+/// </summary>
+public sealed record CreateAiExamRequest(
+    Guid GroupId,
+    string Subject,
+    string Topic,
+    int QuestionCount,
+    decimal TotalMarks,
+    string? Instructions,
+    string? SourceMaterial = null);
 
 public sealed record AiJobResponse(
     Guid Id,

@@ -16,6 +16,10 @@ internal static class TenantScope
 
     public static Guid RequireUser(ITenantContextAccessor context) =>
         context.UserId ?? throw new DomainException("AUTHENTICATION_REQUIRED", "An authenticated user is required.");
+
+    /// <summary>Audit actor: the real owner when impersonating, otherwise the effective user.</summary>
+    public static Guid RequireActor(ITenantContextAccessor context) =>
+        context.RealUserId ?? RequireUser(context);
 }
 
 internal static class TeacherScope

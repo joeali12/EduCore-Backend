@@ -32,7 +32,7 @@ public sealed class HttpAiProviderTests
 
         var provider = CreateProvider(handler, enabled: true, apiKey: "secret");
         var result = await provider.GenerateExamAsync(
-            new AiExamRequest("Math", "Algebra", 3, 10, null),
+            new AiExamRequest("Math", "Algebra", 3, 10, null, "Unit fractions excerpt"),
             CancellationToken.None);
 
         Assert.Equal("demo-model", result.Model);
@@ -41,6 +41,8 @@ public sealed class HttpAiProviderTests
         Assert.Contains("questions", result.Json, StringComparison.Ordinal);
         Assert.Equal("secret", handler.LastApiKey);
         Assert.Equal("/api/ai/exams/generate", handler.LastPath);
+        Assert.Contains("sourceMaterial", handler.LastBody ?? string.Empty, StringComparison.Ordinal);
+        Assert.Contains("Unit fractions excerpt", handler.LastBody ?? string.Empty, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -97,8 +99,9 @@ public sealed class HttpAiProviderTests
     {
         public string? LastApiKey { get; private set; }
         public string? LastPath { get; private set; }
+        public string? LastBody { get; private set; }
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             LastPath = request.RequestUri?.PathAndQuery;
             if (request.Headers.TryGetValues("X-Internal-API-Key", out var values))
@@ -106,7 +109,12 @@ public sealed class HttpAiProviderTests
                 LastApiKey = values.FirstOrDefault();
             }
 
-            return Task.FromResult(responder(request));
+            if (request.Content is not null)
+            {
+                LastBody = await request.Content.ReadAsStringAsync(cancellationToken);
+            }
+
+            return responder(request);
         }
     }
 }

@@ -95,7 +95,8 @@ public sealed record AiExamRequest(
     string Topic,
     int QuestionCount,
     decimal TotalMarks,
-    string? Instructions);
+    string? Instructions,
+    string? SourceMaterial = null);
 
 public sealed record AiExamResult(
     string Json,

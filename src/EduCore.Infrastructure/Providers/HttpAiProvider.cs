@@ -32,13 +32,18 @@ public sealed class HttpAiProvider(
         {
             httpRequest.Headers.Add("X-Internal-API-Key", _options.InternalApiKey);
         }
+        // S2S exam-draft only. Student quiz + hint chat live on AI-Final
+        // (not proxied through this provider).
         httpRequest.Content = JsonContent.Create(new
         {
             subject = request.Subject,
             topic = request.Topic,
             questionCount = request.QuestionCount,
             totalMarks = request.TotalMarks,
-            instructions = request.Instructions
+            instructions = request.Instructions,
+            sourceMaterial = string.IsNullOrWhiteSpace(request.SourceMaterial)
+                ? null
+                : request.SourceMaterial.Trim()
         });
 
         using var response = await client.SendAsync(httpRequest, timeout.Token);

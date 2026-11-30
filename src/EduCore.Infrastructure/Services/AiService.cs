@@ -27,6 +27,11 @@ public sealed class AiService(
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
+    /// <summary>
+    /// Queues a teacher exam draft for S2S generation (HttpAiProvider → AI-Final
+    /// <c>/api/ai/exams/generate</c>). Student quiz attempts and hint/coach chat
+    /// are not implemented here — use EduCore-AI-Final student/chat routes.
+    /// </summary>
     public async Task<AiJobResponse> QueueExamAsync(CreateAiExamRequest request, CancellationToken cancellationToken)
     {
         if (!aiProvider.IsConfigured)
@@ -48,7 +53,8 @@ public sealed class AiService(
 
         // Reject recognizable student/guardian identifiers before an AI job is
         // persisted or any provider is contacted.
-        AiInputPrivacy.EnsureAllowed(request.Subject, request.Topic, request.Instructions);
+        AiInputPrivacy.EnsureAllowed(
+            request.Subject, request.Topic, request.Instructions, request.SourceMaterial);
 
         var group = await TeacherScope.Groups(db, tenantContext).AsNoTracking()
             .SingleOrDefaultAsync(x => x.Id == request.GroupId, cancellationToken)
@@ -81,7 +87,11 @@ public sealed class AiService(
                     request.Topic,
                     request.QuestionCount,
                     request.TotalMarks,
-                    request.Instructions
+                    request.Instructions,
+                    // Optional grounding text for AI-Final; quiz/hint UX stays on AI-Final.
+                    sourceMaterial = string.IsNullOrWhiteSpace(request.SourceMaterial)
+                        ? null
+                        : request.SourceMaterial.Trim()
                 }, JsonOptions),
                 RequestedByUserId = userId,
                 RetentionDeleteAfter = now.AddDays(30),

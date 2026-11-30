@@ -63,6 +63,8 @@
 | OpenAPI (Development) | `http://localhost:8082/openapi/v1.json` |
 | Auth cookie | `educore.sid` (HttpOnly) + CSRF `X-CSRF-Token` على الكتابة |
 | Auth JWT (API clients) | `POST /api/v1/auth/token`، refresh، logout — تفاصيل `DEMO-1.md` |
+| Owner → مساحة مدرس | هيدر `X-EduCore-Act-As: {teacherUserId}` على الطلبات (يظهر في `GET /api/v1/auth/session`) |
+| F6 تحصيل (Owner/Secretary) | `POST /api/v1/payments/f6-collect` + هيدر `Idempotency-Key` |
 | CORS / أصل محلي | غالبًا `http://localhost:5173` (مضبوط في compose) |
 
 ### ج) تشغيل الباك إند محليًا
@@ -77,7 +79,7 @@ curl --fail http://localhost:8082/health/ready
 ```
 
 ### د) تنسيق مع الفرق التانية
-- **داتابيس:** لحد ما `Teacher` + `teacher_id` يتعملوا، بعض شاشات «مدرس السنتر» هتبقى ناقصة على الـ API — خططوا الـ UI على العقود الحالية واتركوا hooks للعزل
+- **داتابيس:** `Teacher` + `groups.teacher_id` + RLS على `last-demo` — المدرس يشوف مجموعاته فقط؛ الأدمن يدخل مساحة مدرس عبر `X-EduCore-Act-As`
 - **AI:** مسودة امتحان مدرس = `POST /api/v1/ai/exams` (اختياريًا مع `sourceMaterial`). كويز الطالب + تلميح = منتج AI-Final منفصل — **متبنيوش quiz/hint على .NET**
 
 ---

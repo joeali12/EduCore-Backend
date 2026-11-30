@@ -115,7 +115,7 @@ public static class AuthRoutes
                 context.IssueCsrfCookie();
                 return Results.Ok(session);
             })
-            .WithSummary("Return the current user, active tenant, role, and permissions.");
+            .WithSummary("Return the current user, active tenant, role, and permissions. Owner may send X-EduCore-Act-As: {teacherUserId} to enter a teacher workspace.");
 
         group.MapGet("/csrf", (HttpContext context) =>
             {

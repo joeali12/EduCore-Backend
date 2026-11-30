@@ -61,6 +61,7 @@ public static class DependencyInjection
         services.AddScoped<IBackgroundJobQueue, BackgroundJobQueue>();
 
         services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<OwnerActAsService>();
         services.AddScoped<ITenantProvisioningService, TenantProvisioningService>();
         services.AddScoped<IStudentService, StudentService>();
         services.AddScoped<IGroupService, GroupService>();
@@ -68,6 +69,7 @@ public static class DependencyInjection
         services.AddScoped<IAttendanceService, AttendanceService>();
         services.AddScoped<IExamService, ExamService>();
         services.AddScoped<IFinanceService, FinanceService>();
+        services.AddScoped<IF6CollectService, F6CollectService>();
         services.AddScoped<ISubscriptionService, SubscriptionService>();
         services.AddScoped<IReportingService, ReportingService>();
         services.AddScoped<IAiService, AiService>();

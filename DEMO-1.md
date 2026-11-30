@@ -59,13 +59,18 @@ Teacher login (JWT or cookie):
 
 Then `GET /api/v1/invoices` (status Issued vs Paid) and attendance session lists.
 
-## Book + quiz/hints (B2 — AI-Final)
+## Book + quiz/hints (B2 ownership split)
 
-- Ministry Prep 2 English Term 1 PDF downloaded to  
-  `../EduCore-AI-Final/data/books/English_Prp2_Tr1.pdf` (local only; not committed).
-- S2S `POST /api/ai/exams/generate` accepts optional `sourceMaterial` and maps to .NET question shape.
+| Concern | Owner |
+| --- | --- |
+| Teacher AI exam **draft** (queue/review/approve) | **.NET** `AiService` → worker → `HttpAiProvider` |
+| Grounded generation (`sourceMaterial`) | S2S to AI-Final `POST /api/ai/exams/generate` |
+| Student **quiz** + **hint** coach chat | **AI-Final only** (`/chat` `mode=hint`, `/student/exams/.../hint`) — not on .NET |
+
+- Ministry Prep 2 English Term 1 PDF: `../EduCore-AI-Final/data/books/English_Prp2_Tr1.pdf` (local only; not committed).
+- .NET `CreateAiExamRequest.SourceMaterial` is optional and forwarded S2S (no empty-string default).
 - Grounded exam smoke: topic **My Digital Footprint**, model `qwen3-vl:2b-instruct-q4_K_M`, **200**.
-- Full interactive quiz + `mode=hint` chat still live on AI-Final’s student/chat routes (separate user/project DB). Helper: `../EduCore-AI-Final/scripts/demo_book_quiz_hint.py`.
+- Helper: `../EduCore-AI-Final/scripts/demo_book_quiz_hint.py`.
 
 ## AI S2S
 

@@ -129,6 +129,11 @@ public interface IExamService
     Task<byte[]> ExportDocxAsync(Guid id, CancellationToken cancellationToken);
 }
 
+public interface IF6CollectService
+{
+    Task<F6CollectResponse> CollectAsync(F6CollectRequest request, string idempotencyKey, CancellationToken cancellationToken);
+}
+
 public interface IFinanceService
 {
     Task<PagedResult<InvoiceResponse>> ListInvoicesAsync(string? cursor, int limit, string? status, CancellationToken cancellationToken);

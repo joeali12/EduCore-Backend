@@ -84,18 +84,24 @@ public sealed class OpenAiProvider(
             : $"{baseUrl}/v1/chat/completions";
     }
 
-    private static string BuildPrompt(AiExamRequest request) =>
-        $$"""
+    private static string BuildPrompt(AiExamRequest request)
+    {
+        var material = string.IsNullOrWhiteSpace(request.SourceMaterial)
+            ? "None"
+            : request.SourceMaterial.Trim();
+        return $$"""
         Create a draft exam.
         Subject: {{request.Subject}}
         Topic: {{request.Topic}}
         Question count: {{request.QuestionCount}}
         Total marks: {{request.TotalMarks:0.##}}
         Additional instructions: {{request.Instructions ?? "None"}}
+        Source material (ground the questions on this when present): {{material}}
 
         Return JSON with this exact shape:
         {"title":"...","instructions":"...","questions":[{"text":"...","marks":1,"answerKey":"..."}]}
 
         The marks must sum to the requested total marks. Do not include any student data.
         """;
+    }
 }

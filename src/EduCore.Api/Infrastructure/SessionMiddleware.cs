@@ -1,7 +1,10 @@
 using EduCore.Application.Abstractions;
 using EduCore.Application.Abstractions.Services;
+using EduCore.Contracts.Auth;
+using EduCore.Domain.Common;
 using EduCore.Infrastructure.Options;
 using EduCore.Infrastructure.Persistence;
+using EduCore.Infrastructure.Services;
 using Microsoft.Extensions.Options;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,6 +17,7 @@ public sealed class SessionMiddleware(RequestDelegate next)
         IAuthService authService,
         ITenantContextAccessor tenantContext,
         EduCoreDbContext db,
+        OwnerActAsService actAs,
         IOptions<AuthOptions> authOptions)
     {
         if (HttpMethods.IsOptions(context.Request.Method))
@@ -82,6 +86,8 @@ public sealed class SessionMiddleware(RequestDelegate next)
         await db.Database.OpenConnectionAsync(context.RequestAborted);
         try
         {
+            session = await TryApplyActAsAsync(context, session, actAs, context.RequestAborted);
+            context.Items[ApiSecurity.SessionItemKey] = session;
             await SetDatabaseContextAsync(db, tenantContext, context.RequestAborted);
             await next(context);
         }
@@ -104,6 +110,26 @@ public sealed class SessionMiddleware(RequestDelegate next)
     private static bool IsUnsafe(string method) =>
         HttpMethods.IsPost(method) || HttpMethods.IsPut(method) ||
         HttpMethods.IsPatch(method) || HttpMethods.IsDelete(method);
+
+    private static async Task<SessionResponse> TryApplyActAsAsync(
+        HttpContext context,
+        SessionResponse session,
+        OwnerActAsService actAs,
+        CancellationToken cancellationToken)
+    {
+        if (!context.Request.Headers.TryGetValue(OwnerActAsService.HeaderName, out var raw) ||
+            string.IsNullOrWhiteSpace(raw))
+        {
+            return session;
+        }
+
+        if (!Guid.TryParse(raw.ToString(), out var teacherUserId))
+        {
+            throw new DomainException("INVALID_ACT_AS", "X-EduCore-Act-As must be a teacher user id.");
+        }
+
+        return await actAs.ApplyAsync(session, teacherUserId, cancellationToken);
+    }
 
     private static async Task SetDatabaseContextAsync(
         EduCoreDbContext db,

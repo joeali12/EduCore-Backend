@@ -71,6 +71,19 @@ public static class FinanceRoutes
             .RequirePermission(PermissionNames.FinanceWrite)
             .WithSummary("Record a cash payment or create an online checkout. Idempotency-Key is required.");
 
+        payments.MapPost("/f6-collect", async (
+                F6CollectRequest request,
+                HttpContext context,
+                FinanceController controller,
+                CancellationToken cancellationToken) =>
+            {
+                var idempotencyKey = context.Request.Headers["Idempotency-Key"].ToString();
+                var created = await controller.F6.CollectAsync(request, idempotencyKey, cancellationToken);
+                return Results.Created($"/api/v1/payments/{created.PaymentId}", created);
+            })
+            .RequirePermission(PermissionNames.FinanceWrite)
+            .WithSummary("F6 monthly collect: invoice + cash payment + optional guardian message (owner/secretary).");
+
         payments.MapPost("/{id:guid}/reverse", async (
                 Guid id,
                 ReversePaymentRequest request,

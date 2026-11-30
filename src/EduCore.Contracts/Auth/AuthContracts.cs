@@ -27,7 +27,12 @@ public sealed record SessionResponse(
     string Role,
     IReadOnlyList<string> Permissions,
     IReadOnlyList<TenantChoice> AvailableTenants,
-    bool IsPlatformOperator);
+    bool IsPlatformOperator,
+    Guid? RealUserId = null,
+    Guid? ActingAsUserId = null,
+    string? ActingAsFullName = null);
+
+public sealed record ActAsTeacherRequest(Guid TeacherUserId);
 
 public sealed record TenantChoice(Guid Id, string Name, string Role);
 

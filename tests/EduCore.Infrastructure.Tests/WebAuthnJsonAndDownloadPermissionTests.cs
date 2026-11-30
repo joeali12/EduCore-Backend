@@ -183,6 +183,8 @@ public sealed class WebAuthnJsonAndDownloadPermissionTests
     private sealed class StubPrincipal(Guid? tenantId, IReadOnlySet<string> permissions) : ICurrentPrincipal
     {
         public Guid? UserId => Guid.NewGuid();
+        public Guid? RealUserId => null;
+        public Guid? ActingAsUserId => null;
         public Guid? TenantId => tenantId;
         public bool IsPlatformOperator => false;
         public IReadOnlySet<string> Permissions => permissions;

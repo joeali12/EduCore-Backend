@@ -595,12 +595,17 @@ public sealed class BackgroundJobProcessor(
             ?? throw new DomainException("AI_JOB_NOT_FOUND", "AI job not found.");
 
         var input = JsonDocument.Parse(job.InputJson).RootElement;
+        var sourceMaterial = input.TryGetProperty("sourceMaterial", out var sourceElement) &&
+                             sourceElement.ValueKind == JsonValueKind.String
+            ? sourceElement.GetString()
+            : null;
         var request = new AiExamRequest(
             input.GetProperty("subject").GetString() ?? "General",
             input.GetProperty("topic").GetString() ?? "General",
             input.GetProperty("questionCount").GetInt32(),
             input.GetProperty("totalMarks").GetDecimal(),
-            input.TryGetProperty("instructions", out var instructions) ? instructions.GetString() : null);
+            input.TryGetProperty("instructions", out var instructions) ? instructions.GetString() : null,
+            sourceMaterial);
 
         job.Status = AiJobStatus.Running;
         await db.SaveChangesAsync(cancellationToken);
@@ -609,7 +614,8 @@ public sealed class BackgroundJobProcessor(
             // Defense in depth for jobs queued before the input guard existed
             // or inserted by a future code path: re-check immediately before
             // provider dispatch. The failure message never contains the input.
-            AiInputPrivacy.EnsureAllowed(request.Subject, request.Topic, request.Instructions);
+            AiInputPrivacy.EnsureAllowed(
+                request.Subject, request.Topic, request.Instructions, request.SourceMaterial);
 
             var result = await aiProvider.GenerateExamAsync(request, cancellationToken);
             var generated = AiExamOutputParser.Parse(result.Json);

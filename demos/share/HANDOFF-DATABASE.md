@@ -9,14 +9,16 @@
 معاينة الفلووز: `EduCore-UI-Demo.html` + `EduCore-UI-Demo-source.zip`  
 خريطة عامة: `README.md` في نفس المجلد.
 
+**حالة `last-demo` الآن:** `MembershipRole.Teacher` + `groups.teacher_id` + teacher-scope في الـ services/RLS اتنزلوا. Owner يدخل مساحة مدرس عبر هيدر `X-EduCore-Act-As`. F6 تحصيل: `POST /api/v1/payments/f6-collect`.
+
 ---
 
 ## الأولويات (بالترتيب)
 
-1. **P0 — Role `Teacher` + ربط المجموعة بمدرس** (`groups.teacher_id` أو `group_staff`)
-2. **P0 — عزل داخل EducationCenter:** مدرس عربي ما يشوفش بيانات/محتوى/امتحانات/طلاب مدرس كيمياء
-3. **P1 —** فلترة teacher-scope في الـ services + RLS إضافي إن لزم
-4. **P1 —** مطابقة صلاحيات الديمو مع `PermissionNames` (محتوى / امتحانات / أولياء / roster)
+1. ~~**P0 — Role `Teacher` + ربط المجموعة بمدرس**~~ ✅ على `last-demo`
+2. ~~**P0 — عزل داخل EducationCenter**~~ ✅ teacher-scope + RLS
+3. ~~**P1 —** فلترة teacher-scope في الـ services + RLS~~ ✅
+4. **P1 —** مطابقة صلاحيات الديمو مع `PermissionNames` (محتوى / امتحانات / أولياء / roster) — مراجعة مستمرة
 5. **P2 —** مواعيد المجموعة (`schedule.days[]` + `time`)
 6. **P2 —** إعلانات / واجبات مصوّرة / إشارات تشغيلية مربوطة بـ `group_id`
 
@@ -30,7 +32,7 @@
 | معلم مستقل (أ/ سارة) | `TenantType = PrivateTeacher` | tenant لوحده — عزل كامل عن السنتر |
 | عزل سنتر ↔ سنتر تاني / مستقل | موجود عبر **RLS على `tenant_id`** | شغّال — يتفضل |
 
-**الفجوة الكبيرة:** جوه السنتر الواحد الديمو بيعزل مدرس عربي عن مدرس كيمياء. السكيمة الحالية: `MembershipRole` = `Owner` | `Secretary` فقط — **مفيش `Teacher`**, والمجموعة **مفيهاش `teacher_id`**.
+**تم سد الفجوة الأساسية:** جوه السنتر الواحد المدرس معزول عبر `Teacher` + `groups.teacher_id`. المتبقي: مطابقة صلاحيات الديمو الدقيقة + schedule/announcements إن لزم.
 
 ---
 
