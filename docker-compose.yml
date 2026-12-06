@@ -98,7 +98,7 @@ services:
       Providers__S3__ForcePathStyle: "true"
       Providers__S3__AccessKeyId: educore_local_only
       Providers__S3__SecretAccessKey: educore_s3mock_local_only
-      # DEMO 1: Python AI on the host (:8000). Keep key in sync with AI INTERNAL_API_KEY.
+      # Python AI on the host (educore-ai-service :8000). Key must match INTERNAL_API_KEY.
       AiService__Enabled: "true"
       AiService__BaseUrl: http://host.docker.internal:8000
       AiService__TimeoutSeconds: "180"

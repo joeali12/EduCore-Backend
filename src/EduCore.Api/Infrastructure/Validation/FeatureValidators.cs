@@ -24,7 +24,9 @@ public sealed class CreateAiExamRequestValidator : AbstractValidator<CreateAiExa
         RuleFor(x => x.QuestionCount).InclusiveBetween(1, 100);
         RuleFor(x => x.TotalMarks).GreaterThan(0).LessThanOrEqualTo(1000);
         RuleFor(x => x.Instructions).MaximumLength(4000);
-        RuleFor(x => x.SourceMaterial).MaximumLength(100_000);
+        RuleFor(x => x.SourceMaterial)
+            .NotEmpty()
+            .MaximumLength(100_000);
     }
 }
 

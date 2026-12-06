@@ -1,9 +1,9 @@
 # Handoff — تيم الـ AI
 
-**فرع الباك إند:** `last-demo`  
-https://github.com/joeali12/EduCore-Backend/tree/last-demo  
+**فرع الباك إند:** `version-1`  
+https://github.com/joeali12/EduCore-Backend/tree/version-1  
 
-**خدمة الـ AI:** مستودع/مشروع **EduCore-AI-Final** (منفصل) — كويز الطالب + تلميح + توليد grounded.
+**خدمة الـ AI:** `educore-ai-service/` على نفس الفرع — كويز الطالب + تلميح + توليد grounded.
 
 **الهدف:** الحفاظ على التقسيمة B2: مسودة امتحان المدرس عبر `.NET` S2S، والكويز/التلميح على AI-Final فقط.
 
@@ -25,7 +25,7 @@ https://github.com/joeali12/EduCore-Backend/tree/last-demo
 |---|---|---|
 | Queue / review / approve مسودة امتحان | **.NET** `AiService` + worker | `POST /api/v1/ai/exams`, jobs, review |
 | استدعاء النموذج لتوليد المسودة | **AI-Final** S2S | `POST /api/ai/exams/generate` |
-| نص grounding للكتاب/الدرس | حقل **`sourceMaterial`** | اختياري؛ فاضي = topic-only |
+| نص grounding للكتاب/الدرس | حقل **`sourceMaterial`** | **مطلوب** — فاضي = 422 `SOURCE_MATERIAL_REQUIRED` |
 | كويز تفاعلي للطالب | **AI-Final فقط** | هوية/مشروع AI منفصل |
 | تلميح / coach بدون كشف الإجابة | **AI-Final فقط** | `mode=hint` |
 
@@ -33,7 +33,7 @@ https://github.com/joeali12/EduCore-Backend/tree/last-demo
 
 ## ما هو `SourceMaterial`؟
 
-نص اختياري (مقطع كتاب/درس) يمر مع طلب التوليد عشان الأسئلة تبقى مبنية على المحتوى.
+نص مطلوب (مقطع كتاب/درس) يمر مع طلب التوليد عشان الأسئلة تبقى مبنية على المحتوى.
 
 **المسار (.NET → AI-Final):**
 
@@ -55,16 +55,17 @@ Harness محلي: `scripts/demo_book_quiz_hint.py` في AI-Final.
 
 1. **ثبتوا عقد S2S:** الاستجابة بالشكل اللي `AiExamOutputParser` في .NET متوقعه  
    (`title`, `instructions`, `questions[{text,marks,answerKey}]`).
-2. **امتحنوا grounding:** طلب فيه `sourceMaterial` يعطي أسئلة مرتبطة بالنص؛ طلب من غيره يفضل يشتغل topic-only.
+2. **امتحنوا grounding:** طلب فيه `sourceMaterial` يعطي أسئلة مرتبطة بالنص؛ طلب فاضي لازم 422.
 3. **امتحنوا التلميح:** `mode=hint` / hint endpoint **ما يكشفش** `answerKey`.
 4. **متضيفوش** APIs كويز طالب على ريبو الـ .NET في المرحلة دي.
 5. **متشاركوش** قاعدة بيانات أو memberships مع .NET — هويات منفصلة متعمدة.
 
 ### تشغيل مختصر
 
-- AI-Final على `:8000` مع `INTERNAL_API_KEY` متوافق مع `AiService__InternalApiKey` في compose الـ .NET
-- باك إند على `last-demo` مع `AiService__Enabled=true`
-- Smoke: `scripts/demo_book_quiz_hint.py`
+- `docker compose up --build -d` على `version-1` يشغّل `.NET` (API `:8082` → `http://host.docker.internal:8000`)
+- شغّل `educore-ai-service` على الهوست `:8000` بمفتاح `educore_ai_local_only`
+- Ollama على الهوست `:11434` (الموديل `qwen3-vl:2b-instruct-q4_K_M`)
+- Smoke: `POST /api/v1/ai/exams` ثم `GET /api/v1/ai/jobs/{id}`
 
 ---
 

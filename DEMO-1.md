@@ -64,18 +64,18 @@ Then `GET /api/v1/invoices` (status Issued vs Paid) and attendance session lists
 | Concern | Owner |
 | --- | --- |
 | Teacher AI exam **draft** (queue/review/approve) | **.NET** `AiService` → worker → `HttpAiProvider` |
-| Grounded generation (`sourceMaterial`) | S2S to AI-Final `POST /api/ai/exams/generate` |
-| Student **quiz** + **hint** coach chat | **AI-Final only** (`/chat` `mode=hint`, `/student/exams/.../hint`) — not on .NET |
+| Grounded generation (`sourceMaterial`) | S2S to `educore-ai-service` `POST /api/ai/exams/generate` |
+| Student **quiz** + **hint** coach chat | **AI service only** (`/chat` `mode=hint`, `/student/exams/.../hint`) — not on .NET |
 
-- Ministry Prep 2 English Term 1 PDF: `../EduCore-AI-Final/data/books/English_Prp2_Tr1.pdf` (local only; not committed).
-- .NET `CreateAiExamRequest.SourceMaterial` is optional and forwarded S2S (no empty-string default).
-- Grounded exam smoke: topic **My Digital Footprint**, model `qwen3-vl:2b-instruct-q4_K_M`, **200**.
-- Helper: `../EduCore-AI-Final/scripts/demo_book_quiz_hint.py`.
+- In-repo AI: `educore-ai-service/` on `version-1` (compose service `ai` on `:8000`).
+- .NET `CreateAiExamRequest.SourceMaterial` is **required** and forwarded S2S.
+- Grounded exam smoke: topic **My Digital Footprint**, model `qwen3-vl:2b-instruct-q4_K_M`.
+- Shared key: `AiService__InternalApiKey` = `INTERNAL_API_KEY` = `educore_ai_local_only`.
 
 ## AI S2S
 
-Set `AiService__Enabled=true` and a shared `AiService__InternalApiKey` when the
-Python service is running on `:8000`.
+`docker compose up --build -d` starts Postgres, API, and worker. Run
+`educore-ai-service` on the host (`:8000`). Ollama stays on `:11434`.
 
 ## Smoke results (local)
 

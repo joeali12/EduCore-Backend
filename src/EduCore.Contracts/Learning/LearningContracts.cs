@@ -3,7 +3,7 @@ namespace EduCore.Contracts.Learning;
 /// <summary>
 /// Queues a teacher AI exam draft on .NET. Interactive student quiz + hint chat
 /// are owned by EduCore-AI-Final, not this API.
-/// Optional <paramref name="SourceMaterial"/> is forwarded S2S for grounded generation.
+/// <paramref name="SourceMaterial"/> is required and forwarded S2S so generation is grounded in course text.
 /// </summary>
 public sealed record CreateAiExamRequest(
     Guid GroupId,
