@@ -25,6 +25,7 @@ public static class PermissionCatalog
         PermissionNames.FinanceWrite,
         PermissionNames.ReportsRead,
         PermissionNames.FilesUpload,
+        PermissionNames.FilesRead,
         PermissionNames.AiGenerate,
         PermissionNames.UsersManage,
         PermissionNames.SettingsManage,
@@ -54,6 +55,7 @@ public static class PermissionCatalog
             PermissionNames.ExamsWrite,
             PermissionNames.ExamsGrade,
             PermissionNames.FilesUpload,
+            PermissionNames.FilesRead,
             PermissionNames.AiGenerate
         ],
         _ => []

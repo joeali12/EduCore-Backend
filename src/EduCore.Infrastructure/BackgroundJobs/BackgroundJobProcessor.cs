@@ -531,17 +531,10 @@ public sealed class BackgroundJobProcessor(
         var connection = db.Database.GetDbConnection();
         var transaction = db.Database.CurrentTransaction?.GetDbTransaction()
             ?? throw new InvalidOperationException("Operational cleanup requires the worker transaction.");
-        var sessionsDeleted = await connection.ExecuteAsync(new CommandDefinition("""
-            WITH expired AS (
-                SELECT id FROM identity.sessions
-                WHERE (revoked_at IS NOT NULL AND revoked_at < now() - interval '30 days')
-                   OR (revoked_at IS NULL AND
-                       (expires_at < now() - interval '30 days' OR idle_expires_at < now() - interval '30 days'))
-                ORDER BY COALESCE(revoked_at, expires_at), id
-                LIMIT 1000
-                FOR UPDATE SKIP LOCKED
-            )
-            DELETE FROM identity.sessions s USING expired e WHERE s.id = e.id;
+        // Direct DELETE on identity.sessions is revoked from educore_app (H-01).
+        // Retention goes through the migrator-owned SECURITY DEFINER helper.
+        var sessionsDeleted = await connection.ExecuteScalarAsync<int>(new CommandDefinition("""
+            SELECT identity.purge_expired_sessions(1000);
             """, transaction: transaction, cancellationToken: cancellationToken));
         var outboxDeleted = await connection.ExecuteAsync(new CommandDefinition("""
             WITH expired AS (

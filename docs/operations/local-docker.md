@@ -37,6 +37,15 @@ continue to connect to `postgres:5432` on the compose network.
    docker compose logs --tail=100 api worker
    ```
 
+4. Optional local HTTPS staging (Caddy on `:8443`):
+
+   ```sh
+   docker compose -f docker-compose.yml -f docker-compose.https.yml --profile https up --build -d
+   curl -k --fail https://localhost:8443/health/ready
+   ```
+
+   Details: [local-https-staging.md](./local-https-staging.md).
+
 The development OpenAPI document is available at
 `http://localhost:8082/openapi/v1.json`. The Moto S3-compatible endpoint is
 available at `http://localhost:9000`; it is an in-memory mock and is not a

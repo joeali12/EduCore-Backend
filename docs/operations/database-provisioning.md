@@ -25,7 +25,7 @@ release/operations step, not an API startup step.
    ```
 2. Apply every EF Core migration using the migration connection:
    ```bash
-   export EDUCORE_DESIGN_CONNECTION="Host=<host>;Port=5432;Database=educore;Username=educore_migrator;Password=<...>;SSL Mode=Require"
+   export EDUCORE_DESIGN_CONNECTION="Host=<host>;Port=5432;Database=educore;Username=educore_migrator;Password=<...>;SSL Mode=VerifyFull"
    dotnet ef database update \
      --project src/EduCore.Infrastructure \
      --startup-project src/EduCore.Api

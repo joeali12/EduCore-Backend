@@ -68,7 +68,13 @@ public static class LearningEndpoints
                 IFileService service,
                 CancellationToken cancellationToken) =>
                 Results.Ok(await service.CreateDownloadAsync(id, cancellationToken)))
-            .RequirePermission(PermissionNames.FilesUpload);
+            // Model B: uploaders (FilesUpload), readers (FilesRead), and owners
+            // (UsersManage) must reach the service ACL; FilesUpload alone was
+            // rejecting read-only principals before CreateDownloadAsync ran.
+            .RequireAnyPermission(
+                PermissionNames.FilesUpload,
+                PermissionNames.FilesRead,
+                PermissionNames.UsersManage);
 
         app.MapPost("/api/v1/notifications", async (
                 QueueNotificationRequest request,

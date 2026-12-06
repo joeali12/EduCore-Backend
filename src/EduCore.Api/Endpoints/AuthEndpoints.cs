@@ -32,9 +32,21 @@ public static class AuthEndpoints
                 var ip = context.Connection.RemoteIpAddress?.ToString();
                 var userAgent = context.Request.Headers.UserAgent.ToString();
                 var result = await auth.LoginAsync(request, ip, userAgent, cancellationToken);
-                context.SetSessionCookie(result.SessionToken, result.ExpiresAt, options.Value);
+                if (result.MfaRequired)
+                {
+                    return Results.Ok(new LoginHttpResponse(
+                        null,
+                        null,
+                        true,
+                        result.MfaToken,
+                        result.WebAuthnRegistrationRequired));
+                }
+
+                var session = result.Session
+                    ?? throw new InvalidOperationException("Login completed without a session.");
+                context.SetSessionCookie(session.SessionToken, session.ExpiresAt, options.Value);
                 context.IssueCsrfCookie();
-                return Results.Ok(new LoginHttpResponse(result.Session, result.ExpiresAt));
+                return Results.Ok(new LoginHttpResponse(session.Session, session.ExpiresAt));
             })
             .AllowPublic()
             .RequireRateLimiting("login")
@@ -201,6 +213,65 @@ public static class AuthEndpoints
             })
             .RequirePermission(PermissionNames.UsersManage)
             .WithSummary("Change a membership role, permissions, or status.");
+
+        var webAuthn = group.MapGroup("/webauthn");
+
+        webAuthn.MapPost("/register/options", async (
+                WebAuthnMfaTokenRequest request,
+                IAuthService auth,
+                CancellationToken cancellationToken) =>
+            Results.Content(
+                await auth.GetWebAuthnRegisterOptionsAsync(request.MfaToken, cancellationToken),
+                "application/json"))
+            .AllowPublic()
+            .RequireRateLimiting("login")
+            .WithSummary("Begin WebAuthn registration for a pending platform-operator login.");
+
+        webAuthn.MapPost("/register/complete", async (
+                WebAuthnCeremonyCompleteRequest request,
+                IAuthService auth,
+                CancellationToken cancellationToken) =>
+            {
+                await auth.CompleteWebAuthnRegisterAsync(request.MfaToken, request.CeremonyJson, cancellationToken);
+                return Results.NoContent();
+            })
+            .AllowPublic()
+            .RequireRateLimiting("login")
+            .WithSummary("Finish WebAuthn registration for a pending platform-operator login.");
+
+        webAuthn.MapPost("/assert/options", async (
+                WebAuthnMfaTokenRequest request,
+                IAuthService auth,
+                CancellationToken cancellationToken) =>
+            Results.Content(
+                await auth.GetWebAuthnAssertOptionsAsync(request.MfaToken, cancellationToken),
+                "application/json"))
+            .AllowPublic()
+            .RequireRateLimiting("login")
+            .WithSummary("Begin WebAuthn assertion for a pending platform-operator login.");
+
+        webAuthn.MapPost("/assert/complete", async (
+                WebAuthnCeremonyCompleteRequest request,
+                HttpContext context,
+                IAuthService auth,
+                IOptions<AuthOptions> options,
+                CancellationToken cancellationToken) =>
+            {
+                var ip = context.Connection.RemoteIpAddress?.ToString();
+                var userAgent = context.Request.Headers.UserAgent.ToString();
+                var session = await auth.CompleteWebAuthnAssertAsync(
+                    request.MfaToken,
+                    request.CeremonyJson,
+                    ip,
+                    userAgent,
+                    cancellationToken);
+                context.SetSessionCookie(session.SessionToken, session.ExpiresAt, options.Value);
+                context.IssueCsrfCookie();
+                return Results.Ok(new LoginHttpResponse(session.Session, session.ExpiresAt));
+            })
+            .AllowPublic()
+            .RequireRateLimiting("login")
+            .WithSummary("Finish WebAuthn assertion and issue the session cookie.");
 
         return app;
     }

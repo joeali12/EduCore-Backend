@@ -8,8 +8,15 @@ public sealed record LoginRequest(string Email, string Password, Guid? TenantId 
 /// in JSON responses or OpenAPI contracts.
 /// </summary>
 public sealed record LoginHttpResponse(
-    SessionResponse Session,
-    DateTimeOffset ExpiresAt);
+    SessionResponse? Session,
+    DateTimeOffset? ExpiresAt,
+    bool MfaRequired = false,
+    string? MfaToken = null,
+    bool WebAuthnRegistrationRequired = false);
+
+public sealed record WebAuthnMfaTokenRequest(string MfaToken);
+
+public sealed record WebAuthnCeremonyCompleteRequest(string MfaToken, string CeremonyJson);
 
 public sealed record SessionResponse(
     Guid UserId,

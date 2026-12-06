@@ -30,6 +30,8 @@ appsettings.Local.json
 /.config/*
 !/.config/dotnet-tools.json
 /linkedin-agent-skill/
+/skills-lock.json
+/install-rpm.sh
 
 # Local data
 pgdata/

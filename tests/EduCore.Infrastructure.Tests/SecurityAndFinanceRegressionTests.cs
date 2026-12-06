@@ -957,10 +957,24 @@ public sealed class SecurityAndFinanceRegressionTests(PostgresFixture postgres) 
     private AuthService CreateAuthService(EduCoreDbContext db, TenantContext context, IEmailProvider? email = null)
     {
         var options = Microsoft.Extensions.Options.Options.Create(new AuthOptions());
-        return new AuthService(db, options, postgres.Clock, new PasswordService(), new OpaqueTokenService(),
+        var webAuthnOptions = Microsoft.Extensions.Options.Options.Create(new WebAuthnOptions { BypassForDevelopment = true });
+        return new AuthService(db, options, webAuthnOptions, postgres.Clock, new PasswordService(), new OpaqueTokenService(),
             new PasswordPolicy(options), email ?? new RecordingEmailProvider(), new AuditWriter(db, postgres.Clock),
-            new AllowedSubscriptionService(), context, NullLogger<AuthService>.Instance);
+            new AllowedSubscriptionService(), context, CreateWebAuthnCeremony(webAuthnOptions), NullLogger<AuthService>.Instance);
     }
+
+    private static WebAuthnCeremony CreateWebAuthnCeremony(
+        Microsoft.Extensions.Options.IOptions<WebAuthnOptions> webAuthnOptions) =>
+        new(CreateFido2(webAuthnOptions.Value), webAuthnOptions);
+
+    private static Fido2NetLib.IFido2 CreateFido2(WebAuthnOptions options) =>
+        new Fido2NetLib.Fido2(new Fido2NetLib.Fido2Configuration
+        {
+            ServerDomain = options.ServerDomain,
+            ServerName = options.ServerName,
+            Origins = options.Origins.ToHashSet(),
+            TimestampDriftTolerance = 300_000
+        });
 
     private ExamService CreateExamService(EduCoreDbContext db, TenantContext context) =>
         new(db, context, new AuditWriter(db, postgres.Clock), new OutboxWriter(db, postgres.Clock),

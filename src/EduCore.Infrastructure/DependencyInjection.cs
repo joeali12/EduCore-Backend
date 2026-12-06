@@ -22,6 +22,8 @@ public static class DependencyInjection
     public static IServiceCollection AddEduCoreInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
         services.Configure<AuthOptions>(configuration.GetSection(AuthOptions.SectionName));
+        services.Configure<WebAuthnOptions>(configuration.GetSection(WebAuthnOptions.SectionName));
+        services.AddWebAuthnFido2();
         services.Configure<PlatformOptions>(configuration.GetSection(PlatformOptions.SectionName));
         services.Configure<ProviderOptions>(configuration.GetSection(ProviderOptions.SectionName));
         services.Configure<FileOptions>(configuration.GetSection(FileOptions.SectionName));
