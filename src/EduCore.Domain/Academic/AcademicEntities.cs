@@ -16,6 +16,11 @@ public sealed class Student : TenantEntity
     public DateOnly EnrolledAt { get; set; }
     public DateTimeOffset? AnonymizedAt { get; set; }
     public Guid? CreatedByUserId { get; set; }
+    public Guid? UserId { get; set; }
+    public string? Phone { get; set; }
+    public string? QrPayload { get; set; }
+    public string? ActivationTokenHash { get; set; }
+    public DateTimeOffset? ActivationExpiresAt { get; set; }
 }
 
 public sealed class Group : TenantEntity
@@ -70,6 +75,15 @@ public sealed class GroupAssignment : TenantEntity
     public Guid? AttachmentFileId { get; set; }
     public Guid? LinkedExamId { get; set; }
     public Guid CreatedByUserId { get; set; }
+}
+
+public sealed class GroupAssignmentSubmission : TenantEntity
+{
+    public Guid AssignmentId { get; set; }
+    public Guid StudentId { get; set; }
+    public Guid? FileId { get; set; }
+    public string? Notes { get; set; }
+    public DateTimeOffset SubmittedAt { get; set; }
 }
 
 public sealed class GroupOperationalSignal : TenantEntity

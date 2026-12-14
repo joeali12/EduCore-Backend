@@ -29,6 +29,18 @@ public sealed record AiJobResponse(
 
 public sealed record ReviewAiJobRequest(bool Approve, string? Notes);
 
+public sealed record AskAiTurn(string Role, string Content);
+
+public sealed record AttachFileTextRequest(string Text);
+
+public sealed record AskAiRequest(
+    string Question,
+    string? SourceMaterial = null,
+    string? Subject = null,
+    IReadOnlyList<AskAiTurn>? History = null);
+
+public sealed record AskAiResponse(string Answer, string Model);
+
 public sealed record CreateFileUploadRequest(string FileName, string ContentType, long SizeBytes, Guid? GroupId, bool IsVideo);
 
 public sealed record FileUploadTicketResponse(Guid FileId, string UploadUrl, DateTimeOffset ExpiresAt, string ObjectKey);

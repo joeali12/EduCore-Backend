@@ -31,6 +31,7 @@ public sealed class FileObject : TenantEntity
     public FileStatus Status { get; set; } = FileStatus.Pending;
     public Guid CreatedByUserId { get; set; }
     public Guid? GroupId { get; set; }
+    public string? ExtractedText { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }
 }
 

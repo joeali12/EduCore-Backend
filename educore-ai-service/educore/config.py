@@ -28,10 +28,10 @@ class Settings(BaseSettings):
 
     # Database
     DATABASE_URL: str = (
-        "postgresql+asyncpg://educore:educore_pass@localhost:5432/educore"
+        "postgresql+asyncpg://educore:educore_pass@localhost:5436/educore"
     )
     DATABASE_URL_SYNC: str = (
-        "postgresql://educore:educore_pass@localhost:5432/educore"
+        "postgresql://educore:educore_pass@localhost:5436/educore"
     )
 
     # Service-to-service auth for the .NET Backend (header X-Internal-API-Key).
@@ -97,8 +97,8 @@ class Settings(BaseSettings):
     RETRIEVAL_MAX_CONTEXT_CHARS: int = Field(default=9000, gt=0)
 
     # Celery
-    CELERY_BROKER_URL: str = "amqp://guest:guest@localhost:5672//"
-    CELERY_RESULT_BACKEND: str = "redis://localhost:6379/0"
+    CELERY_BROKER_URL: str = "amqp://guest:guest@localhost:5673//"
+    CELERY_RESULT_BACKEND: str = "redis://localhost:6380/0"
 
     # Chat
     CHAT_HISTORY_LIMIT: int = Field(default=6, ge=0, le=20)
@@ -113,7 +113,7 @@ class Settings(BaseSettings):
     STORAGE_DIR: str = "./storage"
 
     # FastAPI
-    API_HOST: str = "0.0.0.0"
+    API_HOST: str = "127.0.0.1"
     API_PORT: int = Field(default=8000, gt=0, le=65535)
 
     @property

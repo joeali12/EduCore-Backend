@@ -15,8 +15,9 @@ RUN apt-get update && \
         tesseract-ocr-ara \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Python dependencies
+# Install Python dependencies. Hatchling needs the educore package tree for -e.
 COPY pyproject.toml .
+COPY educore ./educore
 RUN pip install --no-cache-dir -e ".[streamlit]"
 
 # Pre-download the embedding model

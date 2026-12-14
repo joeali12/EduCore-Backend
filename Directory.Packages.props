@@ -31,6 +31,8 @@
     <PackageVersion Include="Fido2" Version="4.0.0" />
     <PackageVersion Include="FluentValidation" Version="12.1.1" />
     <PackageVersion Include="FluentValidation.DependencyInjectionExtensions" Version="12.1.1" />
+    <PackageVersion Include="Microsoft.Bcl.Memory" Version="10.0.16" />
+    <PackageVersion Include="System.Formats.Cbor" Version="10.0.16" />
   </ItemGroup>
 
 </Project>

@@ -1,0 +1,62 @@
+import { apiRequest, jsonBody, queryString } from "./api-client";
+import type {
+  Announcement, ApiPage, Assignment, AssignmentSubmission, ClassSession, GroupAnalysis, GroupRecord, StudentRecord,
+} from "./api-types";
+
+export const academicService = {
+  students(cursor?: string, limit = 50, search?: string) {
+    return apiRequest<ApiPage<StudentRecord>>(`/students/${queryString({ cursor, limit, search })}`);
+  },
+  student(id: string) { return apiRequest<StudentRecord>(`/students/${id}`); },
+  createStudent(input: {
+    fullName: string; studentCode?: string; guardianName?: string; guardianPhone?: string;
+    guardianEmail?: string; dateOfBirth?: string; gender?: string; notes?: string; groupId: string; phone?: string;
+  }) { return apiRequest<StudentRecord>("/students/", { method: "POST", body: jsonBody(input) }); },
+  updateStudent(id: string, input: {
+    fullName?: string; guardianName?: string; guardianPhone?: string; guardianEmail?: string;
+    dateOfBirth?: string; status?: string; notes?: string;
+  }) { return apiRequest<StudentRecord>(`/students/${id}`, { method: "PUT", body: jsonBody(input) }); },
+  archiveStudent(id: string) { return apiRequest<void>(`/students/${id}`, { method: "DELETE" }); },
+  async importStudents(file: File) {
+    const body = new FormData(); body.append("file", file);
+    return apiRequest<{ imported: number; skipped: number; errors: string[] }>("/students/import", { method: "POST", body });
+  },
+  queueStudentExport() { return apiRequest<{ id: string; status: string }>("/students/export", { method: "POST" }); },
+  studentExport(id: string) { return apiRequest<{ id: string; status: string; fileName: string; downloadUrl: string | null; expiresAt: string; error: string | null }>(`/students/exports/${id}`); },
+  groups(cursor?: string, limit = 50) {
+    return apiRequest<ApiPage<GroupRecord>>(`/groups/${queryString({ cursor, limit })}`);
+  },
+  group(id: string) { return apiRequest<GroupRecord>(`/groups/${id}`); },
+  createGroup(input: {
+    name: string; description?: string; subject?: string; monthlyFee: number;
+    capacity?: number; academicYear: string;
+  }) { return apiRequest<GroupRecord>("/groups/", { method: "POST", body: jsonBody(input) }); },
+  groupSessions(groupId: string) { return apiRequest<ClassSession[]>(`/groups/${groupId}/sessions`); },
+  createSession(groupId: string, input: { title: string; startsAt: string; endsAt: string; location?: string }) {
+    return apiRequest<ClassSession>(`/groups/${groupId}/sessions`, { method: "POST", body: jsonBody(input) });
+  },
+  enroll(groupId: string, studentId: string) {
+    return apiRequest<void>(`/groups/${groupId}/enrollments`, { method: "POST", body: jsonBody({ studentId }) });
+  },
+  groupAnalysis(groupId: string) { return apiRequest<GroupAnalysis>(`/groups/${groupId}/analysis`); },
+  announcements(groupId: string) { return apiRequest<Announcement[]>(`/groups/${groupId}/announcements`); },
+  createAnnouncement(groupId: string, input: { title: string; body: string }) {
+    return apiRequest<Announcement>(`/groups/${groupId}/announcements`, { method: "POST", body: jsonBody(input) });
+  },
+  assignments(groupId: string) { return apiRequest<Assignment[]>(`/groups/${groupId}/assignments`); },
+  createAssignment(groupId: string, input: { title: string; instructions?: string; dueOn?: string }) {
+    return apiRequest<Assignment>(`/groups/${groupId}/assignments`, { method: "POST", body: jsonBody(input) });
+  },
+  submissions(groupId: string, assignmentId?: string) {
+    return apiRequest<AssignmentSubmission[]>(`/groups/${groupId}/assignments/submissions${queryString({ assignmentId })}`);
+  },
+  submitAssignment(assignmentId: string, input: { fileId?: string; notes?: string }) {
+    return apiRequest<AssignmentSubmission>(`/assignments/${assignmentId}/submissions`, { method: "POST", body: jsonBody(input) });
+  },
+  attendanceForSession(classSessionId: string) {
+    return apiRequest<{ id: string; classSessionId: string; studentId: string; studentName: string; status: string; notes: string | null; recordedAt: string; correctedAt: string | null }[]>(`/attendance/class-sessions/${classSessionId}`);
+  },
+  recordAttendance(classSessionId: string, entries: { studentId: string; status: string; notes?: string }[]) {
+    return apiRequest<unknown[]>("/attendance/", { method: "POST", body: jsonBody({ classSessionId, entries }) });
+  },
+};

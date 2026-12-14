@@ -21,6 +21,7 @@ using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.WebHost.ConfigureKestrel(kestrel => kestrel.Limits.MaxRequestBodySize = 50L * 1024 * 1024);
 
 ProductionSecurityConfiguration.ValidateDatabaseForEnvironment(builder.Configuration, builder.Environment);
 ProductionSecurityConfiguration.ValidateWebHostForEnvironment(builder.Configuration, builder.Environment);
@@ -270,17 +271,28 @@ static string ClientKey(HttpContext context) =>
 static string[] BuildAllowedOrigins(IConfiguration configuration)
 {
     var configured = configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+    string[] desktop =
+    [
+        "https://tauri.localhost",
+        "http://tauri.localhost",
+        "tauri://localhost",
+        "https://asset.localhost",
+        "http://asset.localhost",
+        "https://volt-iq-drab.vercel.app",
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ];
     if (configured.Length > 0)
     {
-        return configured;
+        return configured.Concat(desktop).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
     var publicWeb = configuration[$"{AuthOptions.SectionName}:PublicWebBaseUrl"];
     if (Uri.TryCreate(publicWeb, UriKind.Absolute, out var uri) &&
         (uri.Scheme == Uri.UriSchemeHttps || uri.Host is "localhost" or "127.0.0.1"))
     {
-        return [uri.GetLeftPart(UriPartial.Authority)];
+        return desktop.Append(uri.GetLeftPart(UriPartial.Authority)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
-    return [];
+    return desktop;
 }

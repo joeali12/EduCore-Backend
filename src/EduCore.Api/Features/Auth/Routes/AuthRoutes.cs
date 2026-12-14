@@ -74,6 +74,73 @@ public static class AuthRoutes
             .RequireRateLimiting("login")
             .WithSummary("DEMO 1 hybrid: issue Bearer access + refresh tokens (no session cookie).");
 
+        group.MapPost("/welcome", async (
+                WelcomeSignupRequest request,
+                HttpContext context,
+                AuthController controller,
+                IHostEnvironment environment,
+                CancellationToken cancellationToken) =>
+            {
+                if (!environment.IsDevelopment())
+                {
+                    return Results.NotFound();
+                }
+
+                if (!controller.RateLimiter.TryAcquire(AccountRateLimiter.KeyForEmail(request.Email),
+                        controller.Options.LoginPerAccountPerMinute, TimeSpan.FromMinutes(1)))
+                {
+                    return AuthController.RateLimited();
+                }
+
+                var ip = context.Connection.RemoteIpAddress?.ToString();
+                var userAgent = context.Request.Headers.UserAgent.ToString();
+                var tokens = await controller.Auth.WelcomeSignupAsync(request, ip, userAgent, cancellationToken);
+                return Results.Ok(tokens);
+            })
+            .AllowPublic()
+            .RequireRateLimiting("login")
+            .WithSummary("Development: create a new workspace owner and issue API tokens.");
+
+        group.MapPost("/activate-student", async (
+                ActivateStudentRequest request,
+                HttpContext context,
+                AuthController controller,
+                CancellationToken cancellationToken) =>
+            {
+                if (!controller.RateLimiter.TryAcquire(AccountRateLimiter.KeyForEmail(request.Username),
+                        controller.Options.LoginPerAccountPerMinute, TimeSpan.FromMinutes(1)))
+                {
+                    return AuthController.RateLimited();
+                }
+
+                var ip = context.Connection.RemoteIpAddress?.ToString();
+                var userAgent = context.Request.Headers.UserAgent.ToString();
+                return Results.Ok(await controller.Auth.ActivateStudentAsync(request, ip, userAgent, cancellationToken));
+            })
+            .AllowPublic()
+            .RequireRateLimiting("login")
+            .WithSummary("Activate a student portal account from the teacher invite.");
+
+        group.MapPost("/student-token", async (
+                StudentTokenLoginRequest request,
+                HttpContext context,
+                AuthController controller,
+                CancellationToken cancellationToken) =>
+            {
+                if (!controller.RateLimiter.TryAcquire(AccountRateLimiter.KeyForEmail(request.Username),
+                        controller.Options.LoginPerAccountPerMinute, TimeSpan.FromMinutes(1)))
+                {
+                    return AuthController.RateLimited();
+                }
+
+                var ip = context.Connection.RemoteIpAddress?.ToString();
+                var userAgent = context.Request.Headers.UserAgent.ToString();
+                return Results.Ok(await controller.Auth.IssueStudentApiTokensAsync(request, ip, userAgent, cancellationToken));
+            })
+            .AllowPublic()
+            .RequireRateLimiting("login")
+            .WithSummary("Student portal login by generated username.");
+
         group.MapPost("/refresh", async (
                 RefreshTokenRequest request,
                 AuthController controller,

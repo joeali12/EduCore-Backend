@@ -180,7 +180,14 @@ public static class AcademicRoutes
                 await controller.Groups.EnrollAsync(groupId, request.StudentId, cancellationToken);
                 return Results.NoContent();
             })
-            .RequirePermission(PermissionNames.GroupsWrite);
+            .RequireAnyPermission(PermissionNames.GroupsWrite, PermissionNames.StudentsWrite);
+
+        group.MapGet("/{groupId:guid}/analysis", async (
+                Guid groupId,
+                AcademicController controller,
+                CancellationToken cancellationToken) =>
+                Results.Ok(await controller.Groups.GetAnalysisAsync(groupId, cancellationToken)))
+            .RequirePermission(PermissionNames.GroupsRead);
     }
 
     private static void MapAttendanceEndpoints(IEndpointRouteBuilder app)
@@ -224,6 +231,17 @@ public static class AcademicRoutes
                 CancellationToken cancellationToken) =>
                 Results.Ok(await classroom.CreateAssignmentAsync(groupId, request, cancellationToken)))
             .RequireAnyPermission(PermissionNames.GroupsWrite, PermissionNames.ContentWrite);
+        groups.MapGet("/assignments/submissions", async (
+                Guid groupId, Guid? assignmentId, IGroupClassroomService classroom, CancellationToken cancellationToken) =>
+                Results.Ok(await classroom.ListSubmissionsAsync(groupId, assignmentId, cancellationToken)))
+            .RequireAnyPermission(PermissionNames.GroupsRead, PermissionNames.ContentRead);
+
+        app.MapPost("/api/v1/assignments/{assignmentId:guid}/submissions", async (
+                Guid assignmentId, SubmitGroupAssignmentRequest request, IGroupClassroomService classroom,
+                CancellationToken cancellationToken) =>
+                Results.Ok(await classroom.SubmitAssignmentAsync(assignmentId, request, cancellationToken)))
+            .RequireAnyPermission(PermissionNames.FilesUpload, PermissionNames.ContentWrite)
+            .WithTags("Group Classroom").WithFeatureValidation();
 
         var signals = app.MapGroup("/api/v1/operational-signals").WithTags("Operational Signals").WithFeatureValidation();
         signals.MapGet("/", async (

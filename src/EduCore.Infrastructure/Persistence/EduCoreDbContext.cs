@@ -44,6 +44,7 @@ public sealed class EduCoreDbContext(
     public DbSet<ClassSession> ClassSessions => Set<ClassSession>();
     public DbSet<GroupAnnouncement> GroupAnnouncements => Set<GroupAnnouncement>();
     public DbSet<GroupAssignment> GroupAssignments => Set<GroupAssignment>();
+    public DbSet<GroupAssignmentSubmission> GroupAssignmentSubmissions => Set<GroupAssignmentSubmission>();
     public DbSet<GroupOperationalSignal> GroupOperationalSignals => Set<GroupOperationalSignal>();
     public DbSet<AttendanceRecord> AttendanceRecords => Set<AttendanceRecord>();
     public DbSet<Exam> Exams => Set<Exam>();
@@ -261,10 +262,13 @@ public sealed class EduCoreDbContext(
         {
             e.ToTable("students", "academic");
             e.HasKey(x => x.Id);
-            e.Property(x => x.StudentCode).HasMaxLength(40).IsRequired();
+            e.Property(x => x.StudentCode).HasMaxLength(80).IsRequired();
+            e.Property(x => x.ActivationTokenHash).HasMaxLength(128);
             e.Property(x => x.FullName).HasMaxLength(200).IsRequired();
             e.Property(x => x.GuardianName).HasMaxLength(200);
             e.Property(x => x.GuardianPhone).HasMaxLength(40);
+            e.Property(x => x.Phone).HasMaxLength(40);
+            e.Property(x => x.QrPayload).HasMaxLength(160);
             e.Property(x => x.GuardianEmail).HasMaxLength(320);
             e.Property(x => x.Gender).HasMaxLength(30);
             e.Property(x => x.Notes).HasMaxLength(2000);
@@ -346,6 +350,7 @@ public sealed class EduCoreDbContext(
             e.HasKey(x => x.Id);
             e.Property(x => x.Title).HasMaxLength(200).IsRequired();
             e.Property(x => x.Instructions).HasMaxLength(4000);
+            e.HasAlternateKey(x => new { x.TenantId, x.Id });
             e.HasIndex(x => new { x.TenantId, x.GroupId, x.DueOn });
             e.HasOne<Group>().WithMany().HasForeignKey(x => new { x.TenantId, x.GroupId })
                 .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Cascade);
@@ -353,6 +358,22 @@ public sealed class EduCoreDbContext(
                 .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Exam>().WithMany().HasForeignKey(x => new { x.TenantId, x.LinkedExamId })
                 .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<GroupAssignmentSubmission>(e =>
+        {
+            e.ToTable("assignment_submissions", "academic");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Notes).HasMaxLength(2000);
+            e.HasIndex(x => new { x.TenantId, x.AssignmentId, x.StudentId }).IsUnique();
+            e.HasOne<GroupAssignment>().WithMany()
+                .HasForeignKey(x => new { x.TenantId, x.AssignmentId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id })
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Student>().WithMany()
+                .HasForeignKey(x => new { x.TenantId, x.StudentId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id })
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<GroupOperationalSignal>(e =>
@@ -786,6 +807,7 @@ public sealed class EduCoreDbContext(
             e.Property(x => x.Bucket).HasMaxLength(200).IsRequired();
             e.Property(x => x.ObjectKey).HasMaxLength(500).IsRequired();
             e.Property(x => x.FileName).HasMaxLength(300).IsRequired();
+            e.Property(x => x.ExtractedText);
             e.Property(x => x.ContentType).HasMaxLength(200).IsRequired();
             e.Property(x => x.Checksum).HasMaxLength(128);
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
@@ -953,6 +975,7 @@ public sealed class EduCoreDbContext(
         b.Entity<ClassSession>().HasQueryFilter(e => e.TenantId == CurrentTenant);
         b.Entity<GroupAnnouncement>().HasQueryFilter(e => e.TenantId == CurrentTenant);
         b.Entity<GroupAssignment>().HasQueryFilter(e => e.TenantId == CurrentTenant);
+        b.Entity<GroupAssignmentSubmission>().HasQueryFilter(e => e.TenantId == CurrentTenant);
         b.Entity<GroupOperationalSignal>().HasQueryFilter(e => e.TenantId == CurrentTenant);
         b.Entity<AttendanceRecord>().HasQueryFilter(e => e.TenantId == CurrentTenant);
         b.Entity<Exam>().HasQueryFilter(e => e.TenantId == CurrentTenant);

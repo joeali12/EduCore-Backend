@@ -105,11 +105,23 @@ public sealed record AiExamResult(
     int CompletionTokens,
     decimal CostUsd);
 
+public sealed record AiAskTurn(string Role, string Content);
+
+public sealed record AiAskRequest(
+    string Question,
+    string? SourceMaterial,
+    string? Subject = null,
+    IReadOnlyList<AiAskTurn>? History = null,
+    string Audience = "teacher");
+
+public sealed record AiAskResult(string Answer, string Model);
+
 public interface IAiProvider
 {
     string Name { get; }
     bool IsConfigured { get; }
     Task<AiExamResult> GenerateExamAsync(AiExamRequest request, CancellationToken cancellationToken);
+    Task<AiAskResult> AskAsync(AiAskRequest request, CancellationToken cancellationToken);
 }
 
 public sealed record OutboxMessage(

@@ -10,7 +10,13 @@ public sealed record StudentResponse(
     DateOnly? DateOfBirth,
     string Status,
     DateOnly EnrolledAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    Guid? GroupId = null,
+    string? GroupName = null,
+    string? ActivationUrl = null,
+    bool PortalActive = false,
+    string? Phone = null,
+    string? QrPayload = null);
 
 public sealed record CreateStudentRequest(
     string FullName,
@@ -20,7 +26,9 @@ public sealed record CreateStudentRequest(
     string? GuardianEmail,
     DateOnly? DateOfBirth,
     string? Gender,
-    string? Notes);
+    string? Notes,
+    Guid? GroupId = null,
+    string? Phone = null);
 
 public sealed record UpdateStudentRequest(
     string? FullName,
@@ -80,6 +88,29 @@ public sealed record CreateGroupAssignmentRequest(
     DateOnly? DueOn,
     Guid? AttachmentFileId,
     Guid? LinkedExamId);
+
+public sealed record GroupAssignmentSubmissionResponse(
+    Guid Id,
+    Guid AssignmentId,
+    Guid StudentId,
+    string StudentName,
+    Guid? FileId,
+    string? Notes,
+    DateTimeOffset SubmittedAt);
+
+public sealed record SubmitGroupAssignmentRequest(Guid? FileId, string? Notes);
+
+public sealed record GroupAnalysisResponse(
+    Guid GroupId,
+    string Name,
+    string? Subject,
+    int ActiveStudents,
+    int ExamsCount,
+    int AssignmentsCount,
+    int AnnouncementsCount,
+    int PendingSubmissions,
+    decimal OutstandingTotal,
+    decimal MonthlyFee);
 
 public sealed record GroupOperationalSignalResponse(
     Guid Id,

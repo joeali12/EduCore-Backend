@@ -350,4 +350,7 @@ public sealed class DisabledAiProvider : IAiProvider
 
     public Task<AiExamResult> GenerateExamAsync(AiExamRequest request, CancellationToken cancellationToken) =>
         throw new ProviderNotConfiguredException("OpenAI");
+
+    public Task<AiAskResult> AskAsync(AiAskRequest request, CancellationToken cancellationToken) =>
+        throw new ProviderNotConfiguredException("OpenAI");
 }

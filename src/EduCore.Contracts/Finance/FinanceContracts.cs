@@ -50,7 +50,8 @@ public sealed record F6CollectRequest(
     DateOnly BillingMonth,
     bool SendParentMessage = false,
     string Channel = "WhatsApp",
-    string? Notes = null);
+    string? Notes = null,
+    string BillingKind = "Monthly");
 
 public sealed record F6CollectResponse(
     Guid InvoiceId,

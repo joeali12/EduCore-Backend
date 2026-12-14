@@ -42,7 +42,7 @@ public sealed class FileService(
         {
             throw new DomainException("INVALID_FILE_SIZE", $"File size must be between 1 and {options.Value.MaxUploadBytes} bytes.");
         }
-        var contentType = request.ContentType.Trim().ToLowerInvariant();
+        var contentType = NormalizeContentType(request.ContentType, fileName);
         if (!options.Value.AllowedContentTypes.Contains(contentType, StringComparer.OrdinalIgnoreCase))
         {
             throw new DomainException("UNSUPPORTED_FILE_TYPE", "That content type is not allowed.");
@@ -148,7 +148,11 @@ public sealed class FileService(
         {
             throw new DomainException("FILE_TOO_LARGE", $"The uploaded object exceeds the {options.Value.MaxUploadBytes}-byte limit.");
         }
-        if (!string.Equals(metadata.ContentType?.Trim(), file.ContentType, StringComparison.OrdinalIgnoreCase))
+        var storedType = metadata.ContentType?.Trim();
+        if (!string.IsNullOrWhiteSpace(storedType) &&
+            !storedType.Equals("application/octet-stream", StringComparison.OrdinalIgnoreCase) &&
+            !storedType.Equals("binary/octet-stream", StringComparison.OrdinalIgnoreCase) &&
+            !storedType.Equals(file.ContentType, StringComparison.OrdinalIgnoreCase))
         {
             throw new DomainException("FILE_CONTENT_TYPE_MISMATCH", "The uploaded object's content type does not match its upload ticket.");
         }
@@ -169,6 +173,58 @@ public sealed class FileService(
         return ToResponse(file);
     }
 
+    public async Task<FileObjectResponse> AcceptDirectUploadAsync(
+        Guid fileId,
+        Stream content,
+        string? contentType,
+        CancellationToken cancellationToken)
+    {
+        var file = await db.FileObjects.SingleOrDefaultAsync(x => x.Id == fileId, cancellationToken)
+            ?? throw new DomainException("FILE_NOT_FOUND", "File not found.");
+        await EnsureTeacherFileScopeAsync(file, cancellationToken);
+        EnsureFileActorAllowed(file, requireCreator: true);
+        if (file.Status == FileStatus.Uploaded)
+        {
+            return ToResponse(file);
+        }
+        if (file.Status != FileStatus.Pending)
+        {
+            throw new DomainException("FILE_NOT_PENDING", "This file is not awaiting upload.");
+        }
+
+        _ = contentType;
+        await using var buffer = new MemoryStream();
+        await content.CopyToAsync(buffer, cancellationToken);
+        if (buffer.Length <= 0)
+        {
+            throw new DomainException("FILE_EMPTY", "The uploaded object is empty.");
+        }
+        if (buffer.Length > options.Value.MaxUploadBytes)
+        {
+            throw new DomainException("FILE_TOO_LARGE", $"The uploaded object exceeds the {options.Value.MaxUploadBytes}-byte limit.");
+        }
+
+        buffer.Position = 0;
+        await storage.PutObjectAsync(file.ObjectKey, file.ContentType, buffer, cancellationToken);
+        return await CompleteUploadAsync(fileId, cancellationToken);
+    }
+
+    public async Task AttachExtractedTextAsync(Guid fileId, string text, CancellationToken cancellationToken)
+    {
+        var file = await db.FileObjects.SingleOrDefaultAsync(x => x.Id == fileId, cancellationToken)
+            ?? throw new DomainException("FILE_NOT_FOUND", "File not found.");
+        EnsureFileActorAllowed(file, requireCreator: true);
+        var clean = (text ?? "").Trim();
+        if (clean.Length > 100_000)
+        {
+            clean = clean[..100_000];
+        }
+
+        file.ExtractedText = string.IsNullOrWhiteSpace(clean) ? null : clean;
+        file.UpdatedAt = clock.UtcNow;
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
     public async Task<FileDownloadTicketResponse> CreateDownloadAsync(Guid fileId, CancellationToken cancellationToken)
     {
         var file = await db.FileObjects.AsNoTracking().SingleOrDefaultAsync(x => x.Id == fileId, cancellationToken)
@@ -183,6 +239,24 @@ public sealed class FileService(
         var url = await storage.CreateDownloadUrlAsync(file.ObjectKey,
             TimeSpan.FromMinutes(providerOptions.Value.S3.DownloadUrlMinutes), cancellationToken);
         return new FileDownloadTicketResponse(url, clock.UtcNow.AddMinutes(providerOptions.Value.S3.DownloadUrlMinutes));
+    }
+
+    public async Task<IReadOnlyList<FileObjectResponse>> ListAsync(Guid? groupId, CancellationToken cancellationToken)
+    {
+        var query = db.FileObjects.AsNoTracking().Where(x => x.Status == FileStatus.Uploaded);
+        if (groupId is { } id)
+        {
+            await TeacherScope.EnsureGroupAccessAsync(db, tenantContext, id, cancellationToken);
+            query = query.Where(x => x.GroupId == id);
+        }
+        else if (await TeacherScope.IsTeacherAsync(db, tenantContext, cancellationToken))
+        {
+            query = query.Where(x => x.GroupId != null &&
+                TeacherScope.Groups(db, tenantContext).Any(group => group.Id == x.GroupId));
+        }
+
+        var files = await query.OrderByDescending(x => x.CreatedAt).Take(100).ToListAsync(cancellationToken);
+        return files.Select(ToResponse).ToList();
     }
 
     private void EnsureFileActorAllowed(FileObject file, bool requireCreator)
@@ -232,4 +306,29 @@ public sealed class FileService(
 
     private static FileObjectResponse ToResponse(FileObject file) =>
         new(file.Id, file.FileName, file.ContentType, file.SizeBytes, file.Status.ToString());
+
+    private static string NormalizeContentType(string? contentType, string fileName)
+    {
+        var type = (contentType ?? "").Trim().ToLowerInvariant();
+        if (type is not ("" or "application/octet-stream" or "binary/octet-stream"))
+        {
+            return type;
+        }
+
+        return Path.GetExtension(fileName).ToLowerInvariant() switch
+        {
+            ".pdf" => "application/pdf",
+            ".docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            ".xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            ".txt" => "text/plain",
+            ".md" => "text/markdown",
+            ".csv" => "text/csv",
+            ".png" => "image/png",
+            ".jpg" or ".jpeg" => "image/jpeg",
+            ".webp" => "image/webp",
+            ".mp4" => "video/mp4",
+            ".webm" => "video/webm",
+            _ => string.IsNullOrWhiteSpace(type) ? "application/octet-stream" : type
+        };
+    }
 }

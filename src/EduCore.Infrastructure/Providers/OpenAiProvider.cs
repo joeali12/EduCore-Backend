@@ -76,6 +76,9 @@ public sealed class OpenAiProvider(
         return new AiExamResult(content, _options.Model, promptTokens, completionTokens, decimal.Round(cost, 6));
     }
 
+    public Task<AiAskResult> AskAsync(AiAskRequest request, CancellationToken cancellationToken) =>
+        throw new DomainException("AI_CHAT_UNAVAILABLE", "Grounded chat requires the local AI service.");
+
     private string BuildEndpoint()
     {
         var baseUrl = _options.BaseUrl.TrimEnd('/');

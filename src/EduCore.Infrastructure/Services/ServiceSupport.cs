@@ -35,7 +35,14 @@ internal static class TeacherScope
         var userId = context.UserId ?? Guid.Empty;
         var isTeacher = db.Memberships.Any(m => m.UserId == userId &&
             m.Role == MembershipRole.Teacher && m.Status == MembershipStatus.Active);
-        return db.Groups.Where(group => !isTeacher || group.TeacherId == userId);
+        var isStudent = db.Memberships.Any(m => m.UserId == userId &&
+            m.Role == MembershipRole.Student && m.Status == MembershipStatus.Active);
+        return db.Groups.Where(group =>
+            (!isTeacher || group.TeacherId == userId) &&
+            (!isStudent || db.Enrollments.Any(enrollment =>
+                enrollment.GroupId == group.Id &&
+                enrollment.Status == EnrollmentStatus.Active &&
+                db.Students.Any(student => student.Id == enrollment.StudentId && student.UserId == userId))));
     }
 
     public static IQueryable<EduCore.Domain.Academic.Student> Students(
@@ -45,9 +52,13 @@ internal static class TeacherScope
         var userId = context.UserId ?? Guid.Empty;
         var isTeacher = db.Memberships.Any(m => m.UserId == userId &&
             m.Role == MembershipRole.Teacher && m.Status == MembershipStatus.Active);
-        return db.Students.Where(student => !isTeacher || db.Enrollments.Any(enrollment =>
-            enrollment.StudentId == student.Id && enrollment.Status == EnrollmentStatus.Active &&
-            db.Groups.Any(group => group.Id == enrollment.GroupId && group.TeacherId == userId)));
+        var isStudent = db.Memberships.Any(m => m.UserId == userId &&
+            m.Role == MembershipRole.Student && m.Status == MembershipStatus.Active);
+        return db.Students.Where(student =>
+            (!isStudent || student.UserId == userId) &&
+            (!isTeacher || db.Enrollments.Any(enrollment =>
+                enrollment.StudentId == student.Id && enrollment.Status == EnrollmentStatus.Active &&
+                db.Groups.Any(group => group.Id == enrollment.GroupId && group.TeacherId == userId))));
     }
 
     public static IQueryable<EduCore.Domain.Exams.Exam> Exams(

@@ -1,0 +1,6 @@
+node_modules
+dist
+legacy-croquis.html
+LEGACY-README.md
+*.tsbuildinfo
+.git

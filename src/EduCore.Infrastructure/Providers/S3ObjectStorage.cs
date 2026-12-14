@@ -31,7 +31,7 @@ public sealed class S3ObjectStorage(IOptions<ProviderOptions> options) : IObject
             Expires = DateTime.UtcNow.Add(lifetime),
             ContentType = contentType
         });
-        return Task.FromResult(new ObjectUploadTicket(url, objectKey, DateTimeOffset.UtcNow.Add(lifetime)));
+        return Task.FromResult(new ObjectUploadTicket(ToBrowserUrl(url), objectKey, DateTimeOffset.UtcNow.Add(lifetime)));
     }
 
     public Task<string> CreateDownloadUrlAsync(string objectKey, TimeSpan lifetime, CancellationToken cancellationToken)
@@ -52,7 +52,7 @@ public sealed class S3ObjectStorage(IOptions<ProviderOptions> options) : IObject
             Verb = HttpVerb.GET,
             Expires = DateTime.UtcNow.Add(lifetime)
         });
-        return Task.FromResult(url);
+        return Task.FromResult(ToBrowserUrl(url));
     }
 
     public async Task<ObjectMetadata?> GetMetadataAsync(string objectKey, CancellationToken cancellationToken)
@@ -148,6 +148,19 @@ public sealed class S3ObjectStorage(IOptions<ProviderOptions> options) : IObject
         var encodedPolicy = Convert.ToBase64String(policyBytes).Replace('+', '-').Replace('=', '_').Replace('/', '~');
         var encodedSignature = Convert.ToBase64String(signature).Replace('+', '-').Replace('=', '_').Replace('/', '~');
         return $"{resource}?Policy={encodedPolicy}&Signature={encodedSignature}&Key-Pair-Id={Uri.EscapeDataString(_options.CloudFrontKeyPairId!)}";
+    }
+
+    private string ToBrowserUrl(string url)
+    {
+        var internalUrl = _options.ServiceUrl?.TrimEnd('/');
+        var publicUrl = _options.PublicServiceUrl?.TrimEnd('/');
+        if (string.IsNullOrWhiteSpace(internalUrl) || string.IsNullOrWhiteSpace(publicUrl) ||
+            string.Equals(internalUrl, publicUrl, StringComparison.OrdinalIgnoreCase))
+        {
+            return url;
+        }
+
+        return url.Replace(internalUrl, publicUrl, StringComparison.OrdinalIgnoreCase);
     }
 
     private void EnsureConfigured()

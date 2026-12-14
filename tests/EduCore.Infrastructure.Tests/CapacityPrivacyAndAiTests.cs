@@ -702,6 +702,9 @@ public sealed class CapacityPrivacyAndAiTests(PostgresFixture postgres) : IAsync
                 }
                 """, "test-model", 10, 20, 0.01m));
         }
+
+        public Task<AiAskResult> AskAsync(AiAskRequest request, CancellationToken cancellationToken) =>
+            Task.FromResult(new AiAskResult("test answer", "test-model"));
     }
 
     private sealed class NoopEmailProvider : IEmailProvider

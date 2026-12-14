@@ -1,0 +1,8 @@
+node_modules/
+dist/
+/.env.local
+/.env*.local
+/prototype/
+*.tsbuildinfo
+src-tauri/target
+src-tauri/gen

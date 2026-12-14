@@ -44,6 +44,10 @@ public sealed record ResetPasswordRequest(string Token, string NewPassword);
 
 public sealed record AcceptInvitationRequest(string Token, string FullName, string Password);
 
+public sealed record ActivateStudentRequest(string Username, string Token, string Password);
+
+public sealed record StudentTokenLoginRequest(string Username, string Password, Guid? TenantId = null);
+
 public sealed record CreateInvitationRequest(string Email, string? FullName, string Role, IReadOnlyList<string>? Permissions);
 
 public sealed record InvitationResponse(Guid InvitationId, string Email, DateTimeOffset ExpiresAt, string? DevelopmentToken);
@@ -68,6 +72,14 @@ public sealed record DisableAccountResponse(
 
 /// <summary>DEMO 1 hybrid: password login that returns Bearer access + refresh (no session cookie required).</summary>
 public sealed record TokenLoginRequest(string Email, string Password, Guid? TenantId = null);
+
+/// <summary>Local Development welcome: first owner of a new workspace.</summary>
+public sealed record WelcomeSignupRequest(
+    string FullName,
+    string Email,
+    string Password,
+    string WorkspaceName,
+    string Type = "EducationCenter");
 
 public sealed record RefreshTokenRequest(string RefreshToken);
 

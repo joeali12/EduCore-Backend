@@ -8,10 +8,14 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+from collections import defaultdict
+from time import time
 
-from educore.api.routes import router
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from educore.api.routes import public_router, router
 from educore.api.internal_auth import InternalApiError
 from educore.api.internal_ingestion import router as internal_ingestion_router
 from educore.api.s2s import router as s2s_router
@@ -48,24 +52,48 @@ app = FastAPI(
 # CORS — allow Streamlit and other frontends
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:8501"],
+    allow_origins=[
+        "http://127.0.0.1:8501",
+        "http://localhost:8501",
+        "http://127.0.0.1:5173",
+        "http://localhost:5173",
+    ],
     allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    allow_headers=["Authorization", "Content-Type", "X-Internal-API-Key", "X-EduCore-Actor-Id", "X-EduCore-Actor-Role"],
 )
 
-# Mount routes
+# Mount routes: health is public; the rest of /api requires the internal key.
+app.include_router(public_router)
 app.include_router(router)
 app.include_router(s2s_router)
 app.include_router(internal_ingestion_router)
 
+_rate_hits: dict[str, list[float]] = defaultdict(list)
+
+
+@app.middleware("http")
+async def loopback_rate_limit(request: Request, call_next):
+    path = request.url.path
+    if path in {"/", "/api/health", "/docs", "/redoc", "/openapi.json"}:
+        return await call_next(request)
+    host = request.client.host if request.client else "unknown"
+    now = time()
+    window = [stamp for stamp in _rate_hits[host] if now - stamp < 60]
+    if len(window) >= 180:
+        return JSONResponse(
+            status_code=429,
+            content={"error_code": "RATE_LIMITED", "message": "Too many requests."},
+            headers={"Retry-After": "60"},
+        )
+    window.append(now)
+    _rate_hits[host] = window
+    return await call_next(request)
+
 
 @app.exception_handler(InternalApiError)
 async def internal_api_error_handler(request, exc: InternalApiError):
-    from fastapi.responses import JSONResponse
     content = {"error_code": exc.code, "message": exc.message}
-    if exc.details:
-        content["details"] = exc.details
     return JSONResponse(status_code=exc.status, content=content)
 
 

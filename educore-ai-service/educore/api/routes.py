@@ -32,6 +32,7 @@ from openai import APIError, RateLimitError
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from educore.api.access import Actor, assert_same_user, assert_teacher, require_actor
 from educore.api.deps import (
     get_chat_service,
     get_ingestion_service,
@@ -39,17 +40,32 @@ from educore.api.deps import (
     get_student_service,
     get_teacher_service,
 )
+from educore.api.internal_auth import InternalApiError
 from educore.database.models import UserRole
 from educore.database.repositories import ProjectRepository, UserRepository
 from educore.config import settings
 from educore.services.chat_service import ChatService
-from educore.services.ingestion_service import IngestionService
+from educore.services.ingestion_service import MAX_FILE_SIZE, IngestionService
 from educore.services.student_service import ImageAnalysisProviderError
 from educore.tasks.ingestion_tasks import process_document_task
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api")
+
+async def require_owned_project(
+    session: AsyncSession, project_id: uuid.UUID, actor: Actor
+):
+    repo = ProjectRepository(session)
+    project = await repo.get_by_id(project_id)
+    if project is None:
+        raise HTTPException(404, "Project not found")
+    assert_same_user(project.owner_id, actor)
+    return project
+
+
+public_router = APIRouter(prefix="/api")
+# Key + trusted actor from the Backend. Client user_id is never sufficient.
+router = APIRouter(prefix="/api", dependencies=[Depends(require_actor)])
 
 
 # Request / Response schemas
@@ -108,7 +124,7 @@ class StudentExamSubmitRequest(StudentScopeRequest):
 
 # Health
 
-@router.get("/health")
+@public_router.get("/health")
 async def health_check():
     return {
         "status": "ok",
@@ -118,7 +134,7 @@ async def health_check():
     }
 
 
-@router.get("/ai/status")
+@public_router.get("/ai/status")
 async def ai_status():
     """Report local model availability without exposing provider credentials."""
     if settings.active_provider != "ollama":
@@ -169,7 +185,10 @@ async def ai_status():
 async def create_user(
     req: CreateUserRequest,
     session: AsyncSession = Depends(get_session),
+    actor: Actor = Depends(require_actor),
 ):
+    if actor.role != "service":
+        raise InternalApiError(403, "FORBIDDEN", "User provisioning is service-only.")
     repo = UserRepository(session)
 
     existing = await repo.get_by_email(req.email)
@@ -198,30 +217,21 @@ async def create_user(
 
 
 @router.get("/users")
-async def list_users(session: AsyncSession = Depends(get_session)):
-    repo = UserRepository(session)
-    users = await repo.list_all()
-
-    return [
-        {
-            "id": str(u.id),
-            "name": u.name,
-            "email": u.email,
-            "role": u.role.value,
-        }
-        for u in users
-    ]
+async def list_users():
+    raise InternalApiError(403, "FORBIDDEN", "User enumeration is disabled.")
 
 
 @router.get("/users/{user_id}")
 async def get_user(
     user_id: str,
     session: AsyncSession = Depends(get_session),
+    actor: Actor = Depends(require_actor),
 ):
     try:
         parsed_id = uuid.UUID(user_id)
     except ValueError:
         raise HTTPException(400, "Invalid user ID")
+    assert_same_user(parsed_id, actor)
 
     repo = UserRepository(session)
     user = await repo.get_by_id(parsed_id)
@@ -244,11 +254,13 @@ async def create_project(
     req: CreateProjectRequest,
     owner_id: str = Query(..., description="UUID of the project owner"),
     session: AsyncSession = Depends(get_session),
+    actor: Actor = Depends(require_actor),
 ):
     try:
         parsed_owner_id = uuid.UUID(owner_id)
     except ValueError:
         raise HTTPException(400, "Invalid owner ID")
+    assert_same_user(parsed_owner_id, actor)
 
     repo = ProjectRepository(session)
 
@@ -269,11 +281,13 @@ async def create_project(
 async def list_projects(
     owner_id: str = Query(..., description="UUID of the owner"),
     session: AsyncSession = Depends(get_session),
+    actor: Actor = Depends(require_actor),
 ):
     try:
         parsed_owner_id = uuid.UUID(owner_id)
     except ValueError:
         raise HTTPException(400, "Invalid owner ID")
+    assert_same_user(parsed_owner_id, actor)
 
     repo = ProjectRepository(session)
     projects = await repo.list_by_owner(parsed_owner_id)
@@ -293,6 +307,7 @@ async def list_projects(
 async def delete_project(
     project_id: str,
     session: AsyncSession = Depends(get_session),
+    actor: Actor = Depends(require_actor),
 ):
     try:
         parsed_id = uuid.UUID(project_id)
@@ -300,6 +315,10 @@ async def delete_project(
         raise HTTPException(400, "Invalid project ID")
 
     repo = ProjectRepository(session)
+    project = await repo.get_by_id(parsed_id)
+    if project is None:
+        raise HTTPException(404, "Project not found")
+    assert_same_user(project.owner_id, actor)
     await repo.delete(parsed_id)
     await session.commit()
 
@@ -312,6 +331,7 @@ async def upload_document(
     user_id: str = Query(..., description="UUID of the user"),
     file: UploadFile = File(...),
     session: AsyncSession = Depends(get_session),
+    actor: Actor = Depends(require_actor),
 ):
     """Upload a document and trigger background processing."""
 
@@ -323,11 +343,15 @@ async def upload_document(
         parsed_user_id = uuid.UUID(user_id)
     except ValueError:
         raise HTTPException(400, "Invalid user ID")
+    assert_same_user(parsed_user_id, actor)
+    await require_owned_project(session, parsed_project_id, actor)
 
     service = get_ingestion_service(session)
 
     try:
-        content = await file.read()
+        content = await file.read(MAX_FILE_SIZE + 1)
+        if len(content) > MAX_FILE_SIZE:
+            raise HTTPException(413, "File exceeds the maximum upload size.")
 
         doc = await service.upload_document(
             project_id=parsed_project_id,
@@ -361,11 +385,13 @@ async def upload_document(
 async def list_documents(
     project_id: str = Query(..., description="UUID of the project"),
     session: AsyncSession = Depends(get_session),
+    actor: Actor = Depends(require_actor),
 ):
     try:
         parsed_project_id = uuid.UUID(project_id)
     except ValueError:
         raise HTTPException(400, "Invalid project ID")
+    await require_owned_project(session, parsed_project_id, actor)
 
     service = get_ingestion_service(session)
     return await service.list_documents(parsed_project_id)
@@ -375,6 +401,7 @@ async def list_documents(
 async def document_status(
     document_id: str,
     session: AsyncSession = Depends(get_session),
+    actor: Actor = Depends(require_actor),
 ):
     try:
         parsed_id = uuid.UUID(document_id)
@@ -382,6 +409,11 @@ async def document_status(
         raise HTTPException(400, "Invalid document ID")
 
     service = get_ingestion_service(session)
+    from educore.database.repositories import DocumentRepository
+    doc = await DocumentRepository(session).get_by_id(parsed_id)
+    if doc is None:
+        raise HTTPException(404, "Document not found")
+    await require_owned_project(session, doc.project_id, actor)
     result = await service.get_document_status(parsed_id)
 
     if "error" in result:
@@ -395,6 +427,7 @@ async def delete_document(
     document_id: str,
     user_id: str = Query(..., description="UUID of the user"),
     session: AsyncSession = Depends(get_session),
+    actor: Actor = Depends(require_actor),
 ):
     """Delete one document and its associated chunks."""
 
@@ -406,6 +439,7 @@ async def delete_document(
         parsed_user_id = uuid.UUID(user_id)
     except ValueError:
         raise HTTPException(400, "Invalid user ID")
+    assert_same_user(parsed_user_id, actor)
 
     service = get_ingestion_service(session)
 
@@ -455,7 +489,9 @@ async def student_dashboard(
     project_id: uuid.UUID = Query(...),
     document_id: uuid.UUID | None = Query(default=None),
     session: AsyncSession = Depends(get_session),
+    actor: Actor = Depends(require_actor),
 ):
+    assert_same_user(user_id, actor)
     service = get_student_service(session)
     try:
         return await service.dashboard(user_id, project_id, document_id)
@@ -472,7 +508,10 @@ async def teacher_course_materials(
     document_id: uuid.UUID = Query(...),
     topic: str = Query(..., min_length=2, max_length=200),
     session: AsyncSession = Depends(get_session),
+    actor: Actor = Depends(require_actor),
 ):
+    assert_teacher(actor)
+    assert_same_user(user_id, actor)
     service = get_teacher_service(session)
     try:
         return await service.course_material(
@@ -503,7 +542,10 @@ async def teacher_assessment_records(
     project_id: uuid.UUID = Query(...),
     document_id: uuid.UUID | None = Query(default=None),
     session: AsyncSession = Depends(get_session),
+    actor: Actor = Depends(require_actor),
 ):
+    assert_teacher(actor)
+    assert_same_user(user_id, actor)
     service = get_teacher_service(session)
     try:
         return await service.assessment_records(user_id, project_id, document_id)
@@ -517,7 +559,9 @@ async def teacher_assessment_records(
 async def student_practice_question(
     req: StudentPracticeRequest,
     session: AsyncSession = Depends(get_session),
+    actor: Actor = Depends(require_actor),
 ):
+    assert_same_user(req.user_id, actor)
     service = get_student_service(session)
     try:
         return await service.practice_question(
@@ -535,7 +579,9 @@ async def student_practice_question(
 async def student_study_plan(
     req: StudentPlanRequest,
     session: AsyncSession = Depends(get_session),
+    actor: Actor = Depends(require_actor),
 ):
+    assert_same_user(req.user_id, actor)
     service = get_student_service(session)
     try:
         return await service.study_plan(
@@ -558,7 +604,9 @@ async def student_study_plan(
 async def generate_student_exam(
     req: StudentExamRequest,
     session: AsyncSession = Depends(get_session),
+    actor: Actor = Depends(require_actor),
 ):
+    assert_same_user(req.user_id, actor)
     service = get_student_service(session)
     try:
         return await service.generate_exam(
@@ -598,7 +646,9 @@ async def analyze_student_image(
     question: str = Form(default="اشرح التمرين أو الصورة دي."),
     file: UploadFile = File(...),
     session: AsyncSession = Depends(get_session),
+    actor: Actor = Depends(require_actor),
 ):
+    assert_same_user(user_id, actor)
     try:
         service = get_student_service(session)
         await service.validate_scope(user_id, project_id)
@@ -624,7 +674,9 @@ async def student_exam_question_hint(
     question_index: int,
     req: StudentScopeRequest,
     session: AsyncSession = Depends(get_session),
+    actor: Actor = Depends(require_actor),
 ):
+    assert_same_user(req.user_id, actor)
     service = get_student_service(session)
     try:
         return await service.request_exam_question_hint(
@@ -644,7 +696,9 @@ async def submit_student_exam(
     exam_id: uuid.UUID,
     req: StudentExamSubmitRequest,
     session: AsyncSession = Depends(get_session),
+    actor: Actor = Depends(require_actor),
 ):
+    assert_same_user(req.user_id, actor)
     service = get_student_service(session)
     try:
         return await service.submit_exam(
@@ -666,12 +720,15 @@ async def create_chat_session(
     req: CreateChatSessionRequest,
     user_id: str = Query(..., description="UUID of the user"),
     session: AsyncSession = Depends(get_session),
+    actor: Actor = Depends(require_actor),
 ):
     try:
         parsed_user_id = uuid.UUID(user_id)
         parsed_project_id = uuid.UUID(req.project_id)
     except ValueError:
         raise HTTPException(400, "Invalid user or project ID")
+    assert_same_user(parsed_user_id, actor)
+    await require_owned_project(session, parsed_project_id, actor)
 
     service = get_chat_service(session)
 
@@ -694,12 +751,15 @@ async def list_chat_sessions(
     user_id: str = Query(...),
     project_id: str = Query(...),
     session: AsyncSession = Depends(get_session),
+    actor: Actor = Depends(require_actor),
 ):
     try:
         parsed_user_id = uuid.UUID(user_id)
         parsed_project_id = uuid.UUID(project_id)
     except ValueError:
         raise HTTPException(400, "Invalid user or project ID")
+    assert_same_user(parsed_user_id, actor)
+    await require_owned_project(session, parsed_project_id, actor)
 
     service = get_chat_service(session)
 
@@ -713,6 +773,7 @@ async def list_chat_sessions(
 async def get_chat_messages(
     session_id: str,
     session: AsyncSession = Depends(get_session),
+    actor: Actor = Depends(require_actor),
 ):
     try:
         parsed_id = uuid.UUID(session_id)
@@ -720,7 +781,10 @@ async def get_chat_messages(
         raise HTTPException(400, "Invalid session ID")
 
     service = get_chat_service(session)
-    return await service.get_messages(parsed_id)
+    try:
+        return await service.get_messages(parsed_id, actor.id)
+    except PermissionError as exc:
+        raise HTTPException(403, "Cannot access this chat session.") from exc
 
 
 # Chat — Ask (Streaming SSE)
@@ -730,6 +794,7 @@ async def ask_question(
     session_id: str,
     req: AskQuestionRequest,
     session: AsyncSession = Depends(get_session),
+    actor: Actor = Depends(require_actor),
 ):
     """Ask a question and return a streaming SSE response."""
 
@@ -739,6 +804,10 @@ async def ask_question(
         raise HTTPException(400, "Invalid session ID")
 
     service = get_chat_service(session)
+    try:
+        await service.require_session_owner(parsed_id, actor.id)
+    except PermissionError as exc:
+        raise HTTPException(403, "Cannot access this chat session.") from exc
 
     async def event_stream():
         async for event in service.ask(parsed_id, req.question, req.mode):
@@ -765,6 +834,7 @@ async def ask_about_image(
     question: str = Form(default="اشرح التمرين في الصورة خطوة بخطوة."),
     mode: str = Form(default="study"),
     session: AsyncSession = Depends(get_session),
+    actor: Actor = Depends(require_actor),
 ):
     """Analyze an image as a turn in the existing chat conversation."""
     try:
@@ -775,6 +845,7 @@ async def ask_about_image(
     try:
         image_bytes = await file.read(settings.VISION_MAX_UPLOAD_BYTES + 1)
         service = get_chat_service(session)
+        await service.require_session_owner(parsed_id, actor.id)
         return await service.ask_image(
             session_id=parsed_id,
             file_name=file.filename or "exercise-image.png",

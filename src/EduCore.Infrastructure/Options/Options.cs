@@ -146,6 +146,7 @@ public sealed class S3Options
     public string? AccessKeyId { get; set; }
     public string? SecretAccessKey { get; set; }
     public string? ServiceUrl { get; set; }
+    public string? PublicServiceUrl { get; set; }
     public bool ForcePathStyle { get; set; }
     public string? CloudFrontDomain { get; set; }
     public string? CloudFrontKeyPairId { get; set; }
@@ -178,7 +179,10 @@ public sealed class FileOptions
         "video/mp4",
         "video/webm",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "text/plain",
+        "text/markdown",
+        "text/csv"
     ];
 }
 

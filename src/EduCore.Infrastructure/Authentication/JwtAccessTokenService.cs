@@ -38,7 +38,7 @@ public sealed class JwtAccessTokenService(IOptions<AuthOptions> options)
         DateTimeOffset now)
     {
         EnsureConfigured();
-        var minutes = Math.Clamp(options.Value.AccessTokenMinutes, 1, 60);
+        var minutes = Math.Clamp(options.Value.AccessTokenMinutes, 1, 180);
         var expires = now.AddMinutes(minutes);
         var jti = Guid.NewGuid().ToString("N");
         var header = Base64Url(Encoding.UTF8.GetBytes("""{"alg":"HS256","typ":"JWT"}"""));

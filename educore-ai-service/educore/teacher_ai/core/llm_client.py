@@ -397,6 +397,7 @@ class LLMClient:
             kwargs["extra_body"] = {
                 "options": {"num_ctx": settings.OLLAMA_NUM_CTX},
                 "keep_alive": settings.OLLAMA_KEEP_ALIVE,
+                "think": False,
             }
 
         # Try with JSON mode first, then retry the same model without that

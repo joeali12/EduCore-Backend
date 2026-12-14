@@ -889,7 +889,7 @@ public sealed class SecurityAndFinanceRegressionTests(PostgresFixture postgres) 
     {
         var defaults = PermissionCatalog.Normalize(null, MembershipRole.Secretary);
         Assert.DoesNotContain(PermissionNames.StudentsRead, defaults);
-        Assert.DoesNotContain(PermissionNames.StudentsRosterRead, defaults);
+        Assert.Contains(PermissionNames.StudentsRosterRead, defaults);
         Assert.Contains(PermissionNames.FinanceRead, defaults);
         Assert.Contains(PermissionNames.FinanceWrite, defaults);
 

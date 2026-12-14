@@ -29,6 +29,14 @@ public static class LearningRoutes
                 Results.Ok(await controller.Ai.GetJobAsync(id, cancellationToken)))
             .RequirePermission(PermissionNames.AiGenerate);
 
+        ai.MapPost("/ask", async (
+                AskAiRequest request,
+                LearningController controller,
+                CancellationToken cancellationToken) =>
+                Results.Ok(await controller.Ai.AskAsync(request, cancellationToken)))
+            .RequirePermission(PermissionNames.AiGenerate)
+            .WithSummary("Answer a teacher/student question from selected course material.");
+
         ai.MapPost("/exams", async (
                 CreateAiExamRequest request,
                 LearningController controller,
@@ -51,6 +59,13 @@ public static class LearningRoutes
 
         var files = app.MapGroup("/api/v1/files").WithTags("Files").WithFeatureValidation();
 
+        files.MapGet("/", async (
+                Guid? groupId,
+                LearningController controller,
+                CancellationToken cancellationToken) =>
+                Results.Ok(await controller.Files.ListAsync(groupId, cancellationToken)))
+            .RequireAnyPermission(PermissionNames.FilesRead, PermissionNames.FilesUpload, PermissionNames.ContentRead);
+
         files.MapPost("/uploads", async (
                 CreateFileUploadRequest request,
                 LearningController controller,
@@ -59,12 +74,34 @@ public static class LearningRoutes
             .RequireAnyPermission(PermissionNames.FilesUpload, PermissionNames.ContentWrite)
             .WithSummary("Create a short-lived direct-upload URL. The file is not trusted until completed.");
 
+        files.MapPut("/{id:guid}/content", async (
+                Guid id,
+                HttpRequest http,
+                LearningController controller,
+                CancellationToken cancellationToken) =>
+                Results.Ok(await controller.Files.AcceptDirectUploadAsync(id, http.Body, http.ContentType, cancellationToken)))
+            .RequireAnyPermission(PermissionNames.FilesUpload, PermissionNames.ContentWrite)
+            .DisableAntiforgery()
+            .WithSummary("Receive the file bytes through the API so the browser never talks to object storage directly.");
+
         files.MapPost("/{id:guid}/complete", async (
                 Guid id,
                 LearningController controller,
                 CancellationToken cancellationToken) =>
                 Results.Ok(await controller.Files.CompleteUploadAsync(id, cancellationToken)))
             .RequireAnyPermission(PermissionNames.FilesUpload, PermissionNames.ContentWrite);
+
+        files.MapPost("/{id:guid}/text", async (
+                Guid id,
+                AttachFileTextRequest request,
+                LearningController controller,
+                CancellationToken cancellationToken) =>
+            {
+                await controller.Files.AttachExtractedTextAsync(id, request.Text, cancellationToken);
+                return Results.NoContent();
+            })
+            .RequireAnyPermission(PermissionNames.FilesUpload, PermissionNames.ContentWrite)
+            .WithSummary("Store extracted course text for AI. The raw extraction is never returned to clients.");
 
         files.MapGet("/{id:guid}/download", async (
                 Guid id,

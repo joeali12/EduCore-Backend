@@ -22,7 +22,10 @@ public sealed partial class AuthService
             throw new DomainException("MFA_REQUIRED", "Complete MFA before requesting API tokens.");
         }
 
-        return await IssueTokensForSessionTokenAsync(login.Session.SessionToken, cancellationToken);
+        var tokens = await IssueTokensForSessionTokenAsync(login.Session.SessionToken, cancellationToken);
+        // Login materializes tenant/role inside the auth transaction. Minting
+        // tokens after commit can see empty memberships under RLS and return role None.
+        return tokens with { Session = login.Session.Session };
     }
 
     public async Task<TokenResponse> RefreshApiTokensAsync(string refreshToken, CancellationToken cancellationToken)

@@ -263,6 +263,31 @@ CREATE POLICY teacher_scope ON academic.group_assignments AS RESTRICTIVE
           AND g.id = academic.group_assignments.group_id AND g.teacher_id = app_private.current_user_id()
     ));
 
+ALTER TABLE academic.assignment_submissions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE academic.assignment_submissions FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation ON academic.assignment_submissions;
+CREATE POLICY tenant_isolation ON academic.assignment_submissions
+    FOR ALL TO educore_app
+    USING (tenant_id = app_private.current_tenant_id())
+    WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON academic.assignment_submissions;
+CREATE POLICY teacher_scope ON academic.assignment_submissions AS RESTRICTIVE
+    FOR ALL TO educore_app
+    USING (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM academic.group_assignments a
+        JOIN academic.groups g ON g.tenant_id = a.tenant_id AND g.id = a.group_id
+        WHERE a.tenant_id = academic.assignment_submissions.tenant_id
+          AND a.id = academic.assignment_submissions.assignment_id
+          AND g.teacher_id = app_private.current_user_id()
+    ))
+    WITH CHECK (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM academic.group_assignments a
+        JOIN academic.groups g ON g.tenant_id = a.tenant_id AND g.id = a.group_id
+        WHERE a.tenant_id = academic.assignment_submissions.tenant_id
+          AND a.id = academic.assignment_submissions.assignment_id
+          AND g.teacher_id = app_private.current_user_id()
+    ));
+
 ALTER TABLE academic.group_operational_signals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE academic.group_operational_signals FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON academic.group_operational_signals;
@@ -496,8 +521,19 @@ CREATE POLICY tenant_isolation ON subscriptions.tenant_subscriptions
     USING (tenant_id = app_private.current_tenant_id())
     WITH CHECK (tenant_id = app_private.current_tenant_id());
 DROP POLICY IF EXISTS teacher_scope ON subscriptions.tenant_subscriptions;
-CREATE POLICY teacher_scope ON subscriptions.tenant_subscriptions AS RESTRICTIVE
-    FOR ALL TO educore_app USING (NOT app_private.is_teacher()) WITH CHECK (NOT app_private.is_teacher());
+DROP POLICY IF EXISTS teacher_read_quota ON subscriptions.tenant_subscriptions;
+DROP POLICY IF EXISTS teacher_no_write_sub ON subscriptions.tenant_subscriptions;
+DROP POLICY IF EXISTS teacher_no_upd_sub ON subscriptions.tenant_subscriptions;
+DROP POLICY IF EXISTS teacher_no_del_sub ON subscriptions.tenant_subscriptions;
+-- Teachers may read the subscription row so AI quota checks work; they still cannot change billing.
+CREATE POLICY teacher_read_quota ON subscriptions.tenant_subscriptions AS RESTRICTIVE
+    FOR SELECT TO educore_app USING (true);
+CREATE POLICY teacher_no_write_sub ON subscriptions.tenant_subscriptions AS RESTRICTIVE
+    FOR INSERT TO educore_app WITH CHECK (NOT app_private.is_teacher());
+CREATE POLICY teacher_no_upd_sub ON subscriptions.tenant_subscriptions AS RESTRICTIVE
+    FOR UPDATE TO educore_app USING (NOT app_private.is_teacher()) WITH CHECK (NOT app_private.is_teacher());
+CREATE POLICY teacher_no_del_sub ON subscriptions.tenant_subscriptions AS RESTRICTIVE
+    FOR DELETE TO educore_app USING (NOT app_private.is_teacher());
 
 ALTER TABLE subscriptions.invoices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE subscriptions.invoices FORCE ROW LEVEL SECURITY;

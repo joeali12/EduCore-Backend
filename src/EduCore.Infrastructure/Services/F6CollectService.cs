@@ -67,35 +67,51 @@ public sealed class F6CollectService(
         var monthStart = new DateOnly(request.BillingMonth.Year, request.BillingMonth.Month, 1);
         var monthEnd = monthStart.AddMonths(1).AddDays(-1);
         var monthLabel = monthStart.ToString("yyyy-MM");
-
-        var openInvoice = await db.Invoices.AsNoTracking()
-            .Where(x => x.StudentId == student.Id &&
-                        (x.Status == InvoiceStatus.Issued || x.Status == InvoiceStatus.PartiallyPaid) &&
-                        x.IssueDate >= monthStart &&
-                        x.IssueDate <= monthEnd &&
-                        x.TotalAmount > x.PaidAmount)
-            .OrderByDescending(x => x.CreatedAt)
-            .FirstOrDefaultAsync(cancellationToken);
+        var session = string.Equals(request.BillingKind, "Session", StringComparison.OrdinalIgnoreCase);
+        var today = DateOnly.FromDateTime(clock.UtcNow.UtcDateTime);
 
         Guid invoiceId;
-        if (openInvoice is null)
+        if (session)
         {
             var created = await finance.CreateInvoiceAsync(new CreateInvoiceRequest(
                 student.Id,
                 groupId,
-                monthStart,
-                monthEnd,
-                [new InvoiceLineRequest($"Tuition {monthLabel}", 1, request.Amount)],
-                request.Notes ?? $"F6 collect {monthLabel}"), cancellationToken);
+                today,
+                today,
+                [new InvoiceLineRequest($"حصة {today:yyyy-MM-dd}", 1, request.Amount)],
+                request.Notes ?? $"F6 session {today:yyyy-MM-dd}"), cancellationToken);
             invoiceId = created.Id;
         }
         else
         {
-            invoiceId = openInvoice.Id;
-            var balance = openInvoice.TotalAmount - openInvoice.PaidAmount;
-            if (balance < request.Amount)
+            var openInvoice = await db.Invoices.AsNoTracking()
+                .Where(x => x.StudentId == student.Id &&
+                            (x.Status == InvoiceStatus.Issued || x.Status == InvoiceStatus.PartiallyPaid) &&
+                            x.IssueDate >= monthStart &&
+                            x.IssueDate <= monthEnd &&
+                            x.TotalAmount > x.PaidAmount)
+                .OrderByDescending(x => x.CreatedAt)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (openInvoice is null)
             {
-                throw new DomainException("INVALID_AMOUNT", "Collect amount exceeds the open invoice balance for this month.");
+                var created = await finance.CreateInvoiceAsync(new CreateInvoiceRequest(
+                    student.Id,
+                    groupId,
+                    monthStart,
+                    monthEnd,
+                    [new InvoiceLineRequest($"Tuition {monthLabel}", 1, request.Amount)],
+                    request.Notes ?? $"F6 collect {monthLabel}"), cancellationToken);
+                invoiceId = created.Id;
+            }
+            else
+            {
+                invoiceId = openInvoice.Id;
+                var balance = openInvoice.TotalAmount - openInvoice.PaidAmount;
+                if (balance < request.Amount)
+                {
+                    throw new DomainException("INVALID_AMOUNT", "Collect amount exceeds the open invoice balance for this month.");
+                }
             }
         }
 
@@ -105,7 +121,7 @@ public sealed class F6CollectService(
                 request.Amount,
                 "Cash",
                 [new AllocationRequest(invoiceId, request.Amount)],
-                request.Notes ?? $"F6 {monthLabel}"),
+                request.Notes ?? (session ? $"F6 session {today:yyyy-MM-dd}" : $"F6 {monthLabel}")),
             idempotencyKey,
             cancellationToken);
 

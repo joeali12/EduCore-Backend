@@ -95,7 +95,8 @@ streamlit run streamlit_app.py
 - FastAPI: http://127.0.0.1:8000/
 - OpenAPI docs: http://127.0.0.1:8000/docs
 - Streamlit: http://localhost:8501
-- RabbitMQ management: http://localhost:15672 (local compose defaults: guest / guest)
+- RabbitMQ management: http://127.0.0.1:15673 (AI compose project `educore-ai`; guest/guest local only)
+- AI Postgres: `127.0.0.1:5436` — never the .NET database on `5435`
 
 Check API startup at `/` and `/docs`. Check services with `docker compose ps`. Check the worker terminal for successful broker connection and task consumption.
 

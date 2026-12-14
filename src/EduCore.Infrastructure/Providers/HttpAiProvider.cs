@@ -99,4 +99,86 @@ public sealed class HttpAiProvider(
 
         return new AiExamResult(json, model, promptTokens, completionTokens, costUsd);
     }
+
+    public async Task<AiAskResult> AskAsync(AiAskRequest request, CancellationToken cancellationToken)
+    {
+        if (!IsConfigured)
+        {
+            throw new ProviderNotConfiguredException(Name);
+        }
+
+        var question = request.Question.Trim();
+        if (string.IsNullOrWhiteSpace(question))
+        {
+            throw new DomainException("INVALID_AI_REQUEST", "A question is required.");
+        }
+
+        var client = httpClientFactory.CreateClient("ai-service");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(_options.TimeoutSeconds, 10, 300)));
+
+        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "/api/ai/chat");
+        if (!string.IsNullOrWhiteSpace(_options.InternalApiKey))
+        {
+            httpRequest.Headers.Add("X-Internal-API-Key", _options.InternalApiKey);
+        }
+
+        httpRequest.Content = JsonContent.Create(new
+        {
+            question,
+            subject = string.IsNullOrWhiteSpace(request.Subject) ? "عام" : request.Subject.Trim(),
+            sourceMaterial = string.IsNullOrWhiteSpace(request.SourceMaterial)
+                ? null
+                : request.SourceMaterial.Trim(),
+            audience = string.IsNullOrWhiteSpace(request.Audience) ? "teacher" : request.Audience.Trim(),
+            history = (request.History ?? [])
+                .Select(turn => new { role = turn.Role, content = turn.Content })
+                .ToArray()
+        });
+
+        using var response = await client.SendAsync(httpRequest, timeout.Token);
+        var body = await response.Content.ReadAsStringAsync(timeout.Token);
+        if (!response.IsSuccessStatusCode)
+        {
+            string? code = null;
+            string? message = null;
+            try
+            {
+                using var errorDocument = JsonDocument.Parse(body);
+                var errorRoot = errorDocument.RootElement;
+                if (errorRoot.ValueKind == JsonValueKind.Object)
+                {
+                    if (errorRoot.TryGetProperty("error_code", out var errorCodeElement) &&
+                        errorCodeElement.ValueKind == JsonValueKind.String)
+                    {
+                        code = errorCodeElement.GetString();
+                    }
+                    if (errorRoot.TryGetProperty("message", out var messageElement) &&
+                        messageElement.ValueKind == JsonValueKind.String)
+                    {
+                        message = messageElement.GetString();
+                    }
+                }
+            }
+            catch
+            {
+                // Keep a generic message.
+            }
+
+            throw new DomainException(
+                code ?? "AI_SERVICE_ERROR",
+                message ?? "المساعد الذكي مش قادر يرد دلوقتي.");
+        }
+
+        using var document = JsonDocument.Parse(body);
+        var root = document.RootElement;
+        var answer = root.GetProperty("answer").GetString();
+        var model = root.TryGetProperty("model", out var modelElement) ? modelElement.GetString() : Name;
+        if (string.IsNullOrWhiteSpace(answer))
+        {
+            throw new DomainException("AI_SERVICE_ERROR", "الـ AI رجّع رد فاضي.");
+        }
+
+        return new AiAskResult(answer.Trim(), model ?? Name);
+    }
 }

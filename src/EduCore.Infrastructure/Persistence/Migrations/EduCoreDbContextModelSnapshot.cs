@@ -336,6 +336,9 @@ namespace EduCore.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("p_k_group_assignments");
 
+                    b.HasAlternateKey("TenantId", "Id")
+                        .HasName("a_k_group_assignments_tenant_id_id");
+
                     b.HasIndex("TenantId", "AttachmentFileId")
                         .HasDatabaseName("i_x_group_assignments_tenant_id_attachment_file_id");
 
@@ -346,6 +349,59 @@ namespace EduCore.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("i_x_group_assignments_tenant_id_group_id_due_on");
 
                     b.ToTable("group_assignments", "academic");
+                });
+
+            modelBuilder.Entity("EduCore.Domain.Academic.GroupAssignmentSubmission", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AssignmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assignment_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("FileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("file_id");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("notes");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("student_id");
+
+                    b.Property<DateTimeOffset>("SubmittedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("submitted_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("p_k_assignment_submissions");
+
+                    b.HasIndex("TenantId", "StudentId")
+                        .HasDatabaseName("i_x_assignment_submissions_tenant_id_student_id");
+
+                    b.HasIndex("TenantId", "AssignmentId", "StudentId")
+                        .IsUnique()
+                        .HasDatabaseName("i_x_assignment_submissions_tenant_id_assignment_id_student_id");
+
+                    b.ToTable("assignment_submissions", "academic");
                 });
 
             modelBuilder.Entity("EduCore.Domain.Academic.GroupOperationalSignal", b =>
@@ -430,6 +486,15 @@ namespace EduCore.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<DateTimeOffset?>("ActivationExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("activation_expires_at");
+
+                    b.Property<string>("ActivationTokenHash")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("activation_token_hash");
+
                     b.Property<DateTimeOffset?>("AnonymizedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("anonymized_at");
@@ -481,6 +546,16 @@ namespace EduCore.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(2000)")
                         .HasColumnName("notes");
 
+                    b.Property<string>("Phone")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("phone");
+
+                    b.Property<string>("QrPayload")
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasColumnName("qr_payload");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -489,8 +564,8 @@ namespace EduCore.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("StudentCode")
                         .IsRequired()
-                        .HasMaxLength(40)
-                        .HasColumnType("character varying(40)")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
                         .HasColumnName("student_code");
 
                     b.Property<Guid>("TenantId")
@@ -500,6 +575,10 @@ namespace EduCore.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
 
                     b.HasKey("Id")
                         .HasName("p_k_students");
@@ -2487,6 +2566,10 @@ namespace EduCore.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("deleted_at");
 
+                    b.Property<string>("ExtractedText")
+                        .HasColumnType("text")
+                        .HasColumnName("extracted_text");
+
                     b.Property<string>("FileName")
                         .IsRequired()
                         .HasMaxLength(300)
@@ -3612,6 +3695,25 @@ namespace EduCore.Infrastructure.Persistence.Migrations
                         .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("f_k_group_assignments_exams_tenant_id_linked_exam_id");
+                });
+
+            modelBuilder.Entity("EduCore.Domain.Academic.GroupAssignmentSubmission", b =>
+                {
+                    b.HasOne("EduCore.Domain.Academic.GroupAssignment", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "AssignmentId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("f_k_assignment_submissions_group_assignments_tenant_id_assignme~");
+
+                    b.HasOne("EduCore.Domain.Academic.Student", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "StudentId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("f_k_assignment_submissions_students_tenant_id_student_id");
                 });
 
             modelBuilder.Entity("EduCore.Domain.Academic.GroupOperationalSignal", b =>

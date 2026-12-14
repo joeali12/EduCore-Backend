@@ -5,6 +5,7 @@ using EduCore.Contracts.Academic;
 using EduCore.Contracts.Common;
 using EduCore.Domain.Academic;
 using EduCore.Domain.Common;
+using EduCore.Domain.Finance;
 using EduCore.Domain.Platform;
 using EduCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -166,7 +167,8 @@ public sealed class GroupService(
             canReadParents ? student.GuardianName : null,
             canReadParents ? student.GuardianPhone : null,
             canReadParents ? student.GuardianEmail : null,
-            student.DateOfBirth, student.Status.ToString(), student.EnrolledAt, student.UpdatedAt)).ToList(), next);
+            student.DateOfBirth, student.Status.ToString(), student.EnrolledAt, student.UpdatedAt,
+            null, null, null, student.UserId is not null, student.Phone, student.QrPayload)).ToList(), next);
     }
 
     public async Task<ClassSessionResponse> CreateSessionAsync(Guid groupId, CreateClassSessionRequest request, CancellationToken cancellationToken)
@@ -303,6 +305,33 @@ public sealed class GroupService(
             await transaction.RollbackAsync(cancellationToken);
             throw;
         }
+    }
+
+    public async Task<GroupAnalysisResponse> GetAnalysisAsync(Guid groupId, CancellationToken cancellationToken)
+    {
+        var group = await TeacherScope.Groups(db, tenantContext).AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == groupId, cancellationToken)
+            ?? throw new DomainException("GROUP_NOT_FOUND", "Group not found.");
+
+        var students = await db.Enrollments.CountAsync(
+            x => x.GroupId == groupId && x.Status == EnrollmentStatus.Active, cancellationToken);
+        var exams = await db.Exams.CountAsync(x => x.GroupId == groupId, cancellationToken);
+        var assignments = await db.GroupAssignments.CountAsync(x => x.GroupId == groupId, cancellationToken);
+        var announcements = await db.GroupAnnouncements.CountAsync(x => x.GroupId == groupId, cancellationToken);
+        var submitted = await db.GroupAssignmentSubmissions.CountAsync(x =>
+            db.GroupAssignments.Any(assignment => assignment.Id == x.AssignmentId && assignment.GroupId == groupId),
+            cancellationToken);
+        var outstanding = await db.Invoices
+            .Where(invoice => invoice.Status != InvoiceStatus.Void && invoice.Status != InvoiceStatus.Paid &&
+                              db.Enrollments.Any(enrollment =>
+                                  enrollment.StudentId == invoice.StudentId &&
+                                  enrollment.GroupId == groupId &&
+                                  enrollment.Status == EnrollmentStatus.Active))
+            .SumAsync(invoice => (decimal?)(invoice.TotalAmount - invoice.PaidAmount), cancellationToken) ?? 0m;
+
+        return new GroupAnalysisResponse(
+            group.Id, group.Name, group.Subject, students, exams, assignments, announcements,
+            Math.Max(0, (assignments * students) - submitted), outstanding, group.MonthlyFee);
     }
 
     private async Task<Dictionary<Guid, int>> ActiveEnrollmentCountsAsync(IReadOnlyCollection<Guid> groupIds, CancellationToken cancellationToken)

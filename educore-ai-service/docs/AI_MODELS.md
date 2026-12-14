@@ -1,5 +1,9 @@
 # Local model inventory
 
+EduCore does **not** fine-tune these models on tenant or student data. They are pretrained. Course-specific answers come from **RAG** (retrieve indexed notes, then generate). Do not treat chat quality as evidence of training. Switching `EMBEDDING_MODEL_NAME` requires a migration, full re-embedding, and a rollback test; keep `all-MiniLM-L6-v2` / 384 until that plan exists. Arabic quality of MiniLM is limited; measure with `docs/qa/rag-eval/` before changing.
+
+
+
 | Feature | Model | Size / vector shape | Notes |
 |---|---|---:|---|
 | Chat, RAG, teacher tools, study plans, exams | `qwen3-vl:2b-instruct-q4_K_M` | 1.9 GB, Q4_K_M | Local Ollama text + image model, shared with vision so only one model download is needed. |

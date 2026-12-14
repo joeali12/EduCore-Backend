@@ -108,6 +108,82 @@ public sealed class GroupClassroomService(
         return ToResponse(assignment);
     }
 
+    public async Task<IReadOnlyList<GroupAssignmentSubmissionResponse>> ListSubmissionsAsync(
+        Guid groupId, Guid? assignmentId, CancellationToken cancellationToken)
+    {
+        await TeacherScope.EnsureGroupAccessAsync(db, tenantContext, groupId, cancellationToken);
+        var query = db.GroupAssignmentSubmissions.AsNoTracking()
+            .Where(x => db.GroupAssignments.Any(assignment => assignment.Id == x.AssignmentId && assignment.GroupId == groupId));
+        if (assignmentId is { } id)
+        {
+            query = query.Where(x => x.AssignmentId == id);
+        }
+
+        var rows = await query.OrderByDescending(x => x.SubmittedAt).Take(200).ToListAsync(cancellationToken);
+        var studentIds = rows.Select(x => x.StudentId).Distinct().ToList();
+        var names = await db.Students.AsNoTracking()
+            .Where(student => studentIds.Contains(student.Id))
+            .ToDictionaryAsync(student => student.Id, student => student.FullName, cancellationToken);
+        return rows.Select(row => ToResponse(row, names.GetValueOrDefault(row.StudentId, "طالب"))).ToList();
+    }
+
+    public async Task<GroupAssignmentSubmissionResponse> SubmitAssignmentAsync(
+        Guid assignmentId, SubmitGroupAssignmentRequest request, CancellationToken cancellationToken)
+    {
+        var assignment = await db.GroupAssignments.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == assignmentId, cancellationToken)
+            ?? throw new DomainException("ASSIGNMENT_NOT_FOUND", "Assignment not found.");
+        await TeacherScope.EnsureGroupAccessAsync(db, tenantContext, assignment.GroupId, cancellationToken);
+
+        var userId = TenantScope.RequireUser(tenantContext);
+        var student = await db.Students.SingleOrDefaultAsync(x => x.UserId == userId, cancellationToken)
+            ?? throw new DomainException("STUDENT_PORTAL_REQUIRED", "Only an activated student can submit homework.");
+        if (!await db.Enrollments.AnyAsync(x =>
+                x.GroupId == assignment.GroupId && x.StudentId == student.Id && x.Status == EnrollmentStatus.Active,
+                cancellationToken))
+        {
+            throw new DomainException("STUDENT_NOT_ENROLLED", "You are not enrolled in this group.");
+        }
+
+        if (request.FileId is { } fileId)
+        {
+            var file = await db.FileObjects.AsNoTracking().SingleOrDefaultAsync(x => x.Id == fileId &&
+                x.Status == FileStatus.Uploaded, cancellationToken);
+            if (file is null)
+            {
+                throw new DomainException("ASSIGNMENT_FILE_NOT_FOUND", "Upload the homework file first.");
+            }
+        }
+
+        var existing = await db.GroupAssignmentSubmissions
+            .SingleOrDefaultAsync(x => x.AssignmentId == assignmentId && x.StudentId == student.Id, cancellationToken);
+        if (existing is null)
+        {
+            existing = new GroupAssignmentSubmission
+            {
+                TenantId = assignment.TenantId,
+                AssignmentId = assignmentId,
+                StudentId = student.Id,
+                FileId = request.FileId,
+                Notes = Clean(request.Notes),
+                SubmittedAt = clock.UtcNow
+            };
+            db.GroupAssignmentSubmissions.Add(existing);
+        }
+        else
+        {
+            existing.FileId = request.FileId ?? existing.FileId;
+            existing.Notes = Clean(request.Notes) ?? existing.Notes;
+            existing.SubmittedAt = clock.UtcNow;
+        }
+
+        await audit.WriteAsync(assignment.TenantId, userId, AuditActorType.User,
+            "group.assignment.submitted", "GroupAssignmentSubmission", existing.Id,
+            null, new { assignmentId, student.Id }, null, null, cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        return ToResponse(existing, student.FullName);
+    }
+
     public async Task<IReadOnlyList<GroupOperationalSignalResponse>> ListSignalsAsync(
         Guid? groupId, bool unresolvedOnly, CancellationToken cancellationToken)
     {
@@ -210,6 +286,9 @@ public sealed class GroupClassroomService(
 
     private static GroupAssignmentResponse ToResponse(GroupAssignment x) =>
         new(x.Id, x.GroupId, x.Title, x.Instructions, x.DueOn, x.AttachmentFileId, x.LinkedExamId, x.CreatedAt);
+
+    private static GroupAssignmentSubmissionResponse ToResponse(GroupAssignmentSubmission x, string studentName) =>
+        new(x.Id, x.AssignmentId, x.StudentId, studentName, x.FileId, x.Notes, x.SubmittedAt);
 
     private static GroupOperationalSignalResponse ToResponse(GroupOperationalSignal x) =>
         new(x.Id, x.GroupId, x.StudentId, x.SignalType, x.Severity, x.Title, x.Detail, x.SuggestedMessage, x.CreatedAt, x.ResolvedAt);

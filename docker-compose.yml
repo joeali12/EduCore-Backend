@@ -92,9 +92,15 @@ services:
       Auth__PublicWebBaseUrl: http://localhost:5173
       Cors__AllowedOrigins__0: http://localhost:5173
       Cors__AllowedOrigins__1: http://127.0.0.1:5173
+      Cors__AllowedOrigins__2: https://tauri.localhost
+      Cors__AllowedOrigins__3: http://tauri.localhost
+      Cors__AllowedOrigins__4: tauri://localhost
+      Cors__AllowedOrigins__5: https://asset.localhost
+      Cors__AllowedOrigins__6: https://volt-iq-drab.vercel.app
       Providers__Mode: Sandbox
       Providers__S3__Bucket: educore-private
       Providers__S3__ServiceUrl: http://s3mock:5000
+      Providers__S3__PublicServiceUrl: http://127.0.0.1:9000
       Providers__S3__ForcePathStyle: "true"
       Providers__S3__AccessKeyId: educore_local_only
       Providers__S3__SecretAccessKey: educore_s3mock_local_only
@@ -106,9 +112,12 @@ services:
       Auth__AccessSecret: educore_demo1_access_secret_local_only_change_me
       Auth__RefreshSecret: educore_demo1_refresh_secret_local_only_change_me
       Auth__JwtEnabled: "true"
-      Auth__AccessTokenMinutes: "5"
-      Auth__RefreshTokenMinutes: "1"
+      Auth__AccessTokenMinutes: "120"
+      Auth__RefreshTokenMinutes: "1440"
       Auth__CookieSameSite: Lax
+      # Local demo: clicking every portal account would 429 at 10 logins/IP/min.
+      Auth__LoginPerIpPerMinute: "120"
+      Auth__LoginPerAccountPerMinute: "30"
       # This compose file is local-only and publishes the API on loopback.
       # Raise the per-IP global limit so the approved local load profile can
       # measure the API instead of measuring the production-safe limiter.
@@ -123,6 +132,17 @@ services:
         condition: service_healthy
       createbucket:
         condition: service_completed_successfully
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    container_name: educore-web
+    ports:
+      - "127.0.0.1:5173:80"
+    depends_on:
+      - api
     restart: unless-stopped
 
   # Optional local HTTPS edge. Prefer:

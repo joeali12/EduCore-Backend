@@ -56,7 +56,10 @@ public static class PermissionCatalog
             PermissionNames.FinanceWrite,
             PermissionNames.ReportsRead,
             PermissionNames.NotificationsSend,
-            PermissionNames.AlertsRead
+            PermissionNames.AlertsRead,
+            PermissionNames.AiGenerate,
+            PermissionNames.StudentsRosterRead,
+            PermissionNames.GroupsRead
         ],
         MembershipRole.Teacher =>
         [
@@ -71,7 +74,17 @@ public static class PermissionCatalog
             PermissionNames.FilesRead,
             PermissionNames.ContentRead,
             PermissionNames.AlertsRead,
-            PermissionNames.AlertsWrite
+            PermissionNames.AlertsWrite,
+            PermissionNames.AiGenerate
+        ],
+        MembershipRole.Student =>
+        [
+            PermissionNames.GroupsRead,
+            PermissionNames.ContentRead,
+            PermissionNames.FilesRead,
+            PermissionNames.FilesUpload,
+            PermissionNames.ExamsRead,
+            PermissionNames.AiGenerate
         ],
         _ => []
     };
@@ -97,8 +110,10 @@ public static class PermissionCatalog
             PermissionNames.ContentWrite,
             PermissionNames.NotificationsSend,
             PermissionNames.AlertsRead,
-            PermissionNames.AlertsWrite
+            PermissionNames.AlertsWrite,
+            PermissionNames.AiGenerate
         ],
+        MembershipRole.Student => ForRole(MembershipRole.Student),
         _ => []
     };
 

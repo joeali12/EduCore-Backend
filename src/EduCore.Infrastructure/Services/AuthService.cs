@@ -620,6 +620,11 @@ public sealed partial class AuthService(
         await EnsureOwnerOrPlatformAsync(tenantId, actorUserId, cancellationToken);
 
         var role = EnumValues.ParseRequired<MembershipRole>(request.Role);
+        if (role is MembershipRole.Student)
+        {
+            throw new DomainException("INVALID_ROLE", "Student accounts are created from the roster, not staff invitations.");
+        }
+
         var permissions = PermissionCatalog.Normalize(request.Permissions, role);
 
         var existingMembership = await db.Memberships.IgnoreQueryFilters()

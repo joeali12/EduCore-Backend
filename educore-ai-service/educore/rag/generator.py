@@ -147,6 +147,7 @@ class OpenRouterGenerator:
                     request["extra_body"] = {
                         "options": options,
                         "keep_alive": settings.OLLAMA_KEEP_ALIVE,
+                        "think": False,
                     }
                 if response_format is not None:
                     request["response_format"] = response_format
@@ -272,6 +273,7 @@ class OpenRouterGenerator:
                     request["extra_body"] = {
                         "options": options,
                         "keep_alive": settings.OLLAMA_KEEP_ALIVE,
+                        "think": False,
                     }
                 if settings.active_provider == "groq":
                     request["reasoning_effort"] = _groq_reasoning_effort(reasoning_effort, self.reasoning_effort)

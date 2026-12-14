@@ -1,0 +1,10 @@
+export { ApiError, apiRequest } from "./api-client";
+export { authService } from "./auth.service";
+export { academicService } from "./academic.service";
+export { examsService } from "./exams.service";
+export { financeService } from "./finance.service";
+export { learningService } from "./learning.service";
+export { platformService } from "./platform.service";
+export { reportsService } from "./reports.service";
+export { subscriptionsService } from "./subscriptions.service";
+export type * from "./api-types";
