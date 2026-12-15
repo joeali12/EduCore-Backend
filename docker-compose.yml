@@ -109,6 +109,7 @@ services:
       AiService__BaseUrl: http://host.docker.internal:8000
       AiService__TimeoutSeconds: "180"
       AiService__InternalApiKey: educore_ai_local_only
+      Worker__IdleSeconds: "1"
       Auth__AccessSecret: educore_demo1_access_secret_local_only_change_me
       Auth__RefreshSecret: educore_demo1_refresh_secret_local_only_change_me
       Auth__JwtEnabled: "true"

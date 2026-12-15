@@ -56,7 +56,7 @@ export async function generateFromSource(input: {
 }): Promise<{ model: string; exam: ParsedExam }> {
   const source = input.sourceMaterial.trim();
   const groupId = input.groupId || (await ensureGroup(input.subject)).id;
-  const draft = await learningService.draftAiExam({
+  const queued = await learningService.createAiExam({
     groupId,
     subject: input.subject || "عام",
     topic: input.topic,
@@ -70,21 +70,16 @@ export async function generateFromSource(input: {
     questionTypes: input.questionTypes,
     allowGeneralKnowledge: true,
   });
+  const done = await learningService.pollJob(queued.id, 60, 1200);
+  if (done.status === "Failed") {
+    throw new Error(done.error || "تعذر توليد مسودة الامتحان.");
+  }
+  if (done.status !== "Completed" || !done.outputJson) {
+    throw new Error("استغرق توليد الامتحان وقتاً أطول من المتوقع، حاول مرة أخرى.");
+  }
   return {
-    model: draft.model,
-    exam: {
-      title: draft.title,
-      instructions: draft.instructions || "",
-      groundedInNotes: draft.groundedInNotes,
-      questions: draft.questions.map((q) => ({
-        text: q.text,
-        marks: q.marks,
-        questionType: q.questionType,
-        difficulty: q.difficulty,
-        options: q.options,
-        answerKey: q.answerKey,
-      })),
-    },
+    model: done.model || "Volt IQ",
+    exam: parseJobOutput(done.outputJson),
   };
 }
 

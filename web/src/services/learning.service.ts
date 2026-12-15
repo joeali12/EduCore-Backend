@@ -85,7 +85,7 @@ export const learningService = {
   }) {
     return apiRequest<DraftAiExamResult>("/ai/exams/draft", { method: "POST", body: jsonBody(input) });
   },
-  async pollJob(id: string, attempts = 40, delayMs = 3000) {
+  async pollJob(id: string, attempts = 60, delayMs = 1200) {
     let job = await this.aiJob(id);
     for (let i = 0; i < attempts && (job.status === "Queued" || job.status === "Running"); i += 1) {
       await new Promise((resolve) => setTimeout(resolve, delayMs));
