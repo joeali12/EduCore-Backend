@@ -1,18 +1,89 @@
 import { extractFileQuiet } from "../lib/extract-file";
-import { apiRequest, jsonBody, queryString } from "./api-client";
-import type { AiJob, FileDownloadTicket, FileObject, FileUploadTicket } from "./api-types";
+import { apiRequest, buildAuthHeaders, isDesktopShell, jsonBody, notifyAuthExpired, queryString, refreshAccessToken, resolveApiBase } from "./api-client";
+import type { AiJob, DraftAiExamResult, FileDownloadTicket, FileObject, FileUploadTicket } from "./api-types";
 
 export const learningService = {
   aiJobs(cursor?: string, limit = 50) { return apiRequest<{ items: AiJob[]; nextCursor: string | null }>(`/ai/jobs${queryString({ cursor, limit })}`); },
   aiJob(id: string) { return apiRequest<AiJob>(`/ai/jobs/${id}`); },
-  ask(input: { question: string; sourceMaterial?: string; subject?: string; history?: { role: string; content: string }[] }) {
+  aiStatus() {
+    return apiRequest<{ available: boolean; provider: string; model: string | null; message?: string | null }>("/ai/status");
+  },
+  ask(input: { question: string; sourceMaterial?: string; subject?: string; groupId?: string; history?: { role: string; content: string }[] }) {
     return apiRequest<{ answer: string; model: string }>("/ai/ask", { method: "POST", body: jsonBody(input) });
+  },
+  async askStream(
+    input: { question: string; sourceMaterial?: string; subject?: string; groupId?: string; history?: { role: string; content: string }[] },
+    onToken: (token: string) => void,
+    retried = false,
+  ): Promise<string> {
+    const headers = await buildAuthHeaders({ Accept: "text/event-stream", "Content-Type": "application/json" }, "POST", "/ai/ask/stream");
+    const response = await fetch(`${resolveApiBase()}/ai/ask/stream`, {
+      method: "POST",
+      headers,
+      body: jsonBody(input),
+      credentials: isDesktopShell() ? "omit" : "include",
+    });
+
+    if (response.status === 401 && !retried) {
+      if (await refreshAccessToken()) return this.askStream(input, onToken, true);
+      notifyAuthExpired();
+      throw new Error("انتهت جلستك، من فضلك سجّل الدخول مرة أخرى.");
+    }
+    if (!response.ok || !response.body) {
+      let msg = "Volt IQ مش قادر يرد دلوقتي.";
+      try {
+        const body = await response.json() as { message?: string };
+        if (body.message) msg = body.message;
+      } catch { /* ignore */ }
+      throw new Error(msg);
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let buffer = "";
+    let fullText = "";
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line.startsWith("data:")) continue;
+        const jsonPart = line.slice(5).trim();
+        if (!jsonPart) continue;
+        try {
+          const parsed = JSON.parse(jsonPart) as { token?: string; error?: string; done?: boolean };
+          if (parsed.error) throw new Error(parsed.error);
+          if (parsed.token) {
+            fullText += parsed.token;
+            onToken(parsed.token);
+          }
+        } catch (err) {
+          if (err instanceof Error && err.message && !jsonPart.includes("token")) throw err;
+        }
+      }
+    }
+
+    return fullText.trim();
   },
   createAiExam(input: {
     groupId: string; subject: string; topic: string; questionCount: number; totalMarks: number;
     instructions?: string; sourceMaterial?: string;
+    easyCount?: number; mediumCount?: number; hardCount?: number;
+    questionTypes?: string[]; allowGeneralKnowledge?: boolean;
   }) {
     return apiRequest<AiJob>("/ai/exams", { method: "POST", body: jsonBody(input) });
+  },
+  draftAiExam(input: {
+    groupId: string; subject: string; topic: string; questionCount: number; totalMarks: number;
+    instructions?: string; sourceMaterial?: string;
+    easyCount?: number; mediumCount?: number; hardCount?: number;
+    questionTypes?: string[]; allowGeneralKnowledge?: boolean;
+  }) {
+    return apiRequest<DraftAiExamResult>("/ai/exams/draft", { method: "POST", body: jsonBody(input) });
   },
   async pollJob(id: string, attempts = 40, delayMs = 3000) {
     let job = await this.aiJob(id);
@@ -37,6 +108,9 @@ export const learningService = {
     if (name.endsWith(".txt")) return "text/plain";
     if (name.endsWith(".md")) return "text/markdown";
     if (name.endsWith(".csv")) return "text/csv";
+    if (name.endsWith(".mp4")) return "video/mp4";
+    if (name.endsWith(".webm")) return "video/webm";
+    if (name.endsWith(".mov")) return "video/quicktime";
     return "application/octet-stream";
   },
   async uploadFile(file: File, groupId?: string, isVideo = false) {

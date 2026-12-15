@@ -114,6 +114,21 @@ public sealed class GroupClassroomService(
         await TeacherScope.EnsureGroupAccessAsync(db, tenantContext, groupId, cancellationToken);
         var query = db.GroupAssignmentSubmissions.AsNoTracking()
             .Where(x => db.GroupAssignments.Any(assignment => assignment.Id == x.AssignmentId && assignment.GroupId == groupId));
+        if (await TeacherScope.HasRoleAsync(db, tenantContext, MembershipRole.Student, cancellationToken))
+        {
+            var userId = TenantScope.RequireUser(tenantContext);
+            var studentId = await db.Students.AsNoTracking()
+                .Where(s => s.UserId == userId)
+                .Select(s => (Guid?)s.Id)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (studentId is null)
+            {
+                return [];
+            }
+
+            query = query.Where(x => x.StudentId == studentId.Value);
+        }
+
         if (assignmentId is { } id)
         {
             query = query.Where(x => x.AssignmentId == id);
@@ -148,7 +163,7 @@ public sealed class GroupClassroomService(
         if (request.FileId is { } fileId)
         {
             var file = await db.FileObjects.AsNoTracking().SingleOrDefaultAsync(x => x.Id == fileId &&
-                x.Status == FileStatus.Uploaded, cancellationToken);
+                x.Status == FileStatus.Uploaded && x.CreatedByUserId == userId, cancellationToken);
             if (file is null)
             {
                 throw new DomainException("ASSIGNMENT_FILE_NOT_FOUND", "Upload the homework file first.");

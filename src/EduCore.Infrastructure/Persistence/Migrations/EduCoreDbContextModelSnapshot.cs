@@ -495,6 +495,11 @@ namespace EduCore.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(128)")
                         .HasColumnName("activation_token_hash");
 
+                    b.Property<decimal?>("AgreedFee")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("agreed_fee");
+
                     b.Property<DateTimeOffset?>("AnonymizedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("anonymized_at");
@@ -894,6 +899,14 @@ namespace EduCore.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("Difficulty")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("medium")
+                        .HasColumnName("difficulty");
+
                     b.Property<Guid>("ExamId")
                         .HasColumnType("uuid")
                         .HasColumnName("exam_id");
@@ -902,6 +915,19 @@ namespace EduCore.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("marks");
+
+                    b.PrimitiveCollection<string>("Options")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("options_json");
+
+                    b.Property<string>("QuestionType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("short_answer")
+                        .HasColumnName("question_type");
 
                     b.Property<int>("SortOrder")
                         .HasColumnType("integer")
@@ -932,6 +958,88 @@ namespace EduCore.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("i_x_exam_questions_tenant_id_exam_id_sort_order");
 
                     b.ToTable("exam_questions", "exams");
+                });
+
+            modelBuilder.Entity("EduCore.Domain.Exams.ExamSubmission", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AnswersJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("answers_json");
+
+                    b.Property<decimal?>("AutoScore")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("auto_score");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("ExamId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("exam_id");
+
+                    b.Property<decimal?>("FinalScore")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("final_score");
+
+                    b.Property<DateTimeOffset?>("GradedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("graded_at");
+
+                    b.Property<Guid?>("GradedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("graded_by_user_id");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("notes");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("student_id");
+
+                    b.Property<DateTimeOffset>("SubmittedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("submitted_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("p_k_exam_submissions");
+
+                    b.HasIndex("TenantId", "Id")
+                        .IsUnique()
+                        .HasDatabaseName("i_x_exam_submissions_tenant_id_id");
+
+                    b.HasIndex("TenantId", "StudentId")
+                        .HasDatabaseName("i_x_exam_submissions_tenant_id_student_id");
+
+                    b.HasIndex("TenantId", "ExamId", "StudentId")
+                        .IsUnique()
+                        .HasDatabaseName("i_x_exam_submissions_tenant_id_exam_id_student_id");
+
+                    b.ToTable("exam_submissions", "exams");
                 });
 
             modelBuilder.Entity("EduCore.Domain.Finance.Expense", b =>
@@ -3828,6 +3936,25 @@ namespace EduCore.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("f_k_exam_questions_exams_tenant_id_exam_id");
+                });
+
+            modelBuilder.Entity("EduCore.Domain.Exams.ExamSubmission", b =>
+                {
+                    b.HasOne("EduCore.Domain.Exams.Exam", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ExamId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("f_k_exam_submissions_exams_tenant_id_exam_id");
+
+                    b.HasOne("EduCore.Domain.Academic.Student", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "StudentId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("f_k_exam_submissions_students_tenant_id_student_id");
                 });
 
             modelBuilder.Entity("EduCore.Domain.Finance.Invoice", b =>

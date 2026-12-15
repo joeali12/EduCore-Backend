@@ -18,6 +18,7 @@ public sealed class Student : TenantEntity
     public Guid? CreatedByUserId { get; set; }
     public Guid? UserId { get; set; }
     public string? Phone { get; set; }
+    public decimal? AgreedFee { get; set; }
     public string? QrPayload { get; set; }
     public string? ActivationTokenHash { get; set; }
     public DateTimeOffset? ActivationExpiresAt { get; set; }

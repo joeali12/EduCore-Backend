@@ -599,13 +599,26 @@ public sealed class BackgroundJobProcessor(
                              sourceElement.ValueKind == JsonValueKind.String
             ? sourceElement.GetString()
             : null;
+        int? easyCount = input.TryGetProperty("easyCount", out var ec) && ec.ValueKind == JsonValueKind.Number ? ec.GetInt32() : null;
+        int? mediumCount = input.TryGetProperty("mediumCount", out var mc) && mc.ValueKind == JsonValueKind.Number ? mc.GetInt32() : null;
+        int? hardCount = input.TryGetProperty("hardCount", out var hc) && hc.ValueKind == JsonValueKind.Number ? hc.GetInt32() : null;
+        IReadOnlyList<string>? questionTypes = input.TryGetProperty("questionTypes", out var qt) && qt.ValueKind == JsonValueKind.Array
+            ? qt.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList()
+            : null;
+        var allowGeneralKnowledge = !input.TryGetProperty("allowGeneralKnowledge", out var agk) || agk.ValueKind != JsonValueKind.False;
+
         var request = new AiExamRequest(
             input.GetProperty("subject").GetString() ?? "General",
             input.GetProperty("topic").GetString() ?? "General",
             input.GetProperty("questionCount").GetInt32(),
             input.GetProperty("totalMarks").GetDecimal(),
             input.TryGetProperty("instructions", out var instructions) ? instructions.GetString() : null,
-            sourceMaterial);
+            sourceMaterial,
+            easyCount,
+            mediumCount,
+            hardCount,
+            questionTypes,
+            allowGeneralKnowledge);
 
         job.Status = AiJobStatus.Running;
         await db.SaveChangesAsync(cancellationToken);
@@ -645,6 +658,9 @@ public sealed class BackgroundJobProcessor(
                             SortOrder = order++,
                             Text = question.Text,
                             Marks = Money.Round(question.Marks),
+                            QuestionType = question.QuestionType,
+                            Difficulty = question.Difficulty,
+                            Options = question.Options?.ToList() ?? [],
                             AnswerKey = question.AnswerKey,
                             CreatedAt = clock.UtcNow,
                             UpdatedAt = clock.UtcNow

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import httpx
 from openai import AsyncOpenAI, OpenAI
 
 from educore.config import settings
@@ -40,6 +41,7 @@ def create_async_client(
     *, api_key: str | None = None, timeout: float | None = None, max_retries: int = 0
 ) -> AsyncOpenAI:
     provider, configured_key, base_url = provider_settings()
+    extra = {"http_client": httpx.AsyncClient(trust_env=False)} if provider == "ollama" else {}
     return AsyncOpenAI(
         api_key=api_key or configured_key or require_api_key(),
         base_url=base_url,
@@ -49,6 +51,7 @@ def create_async_client(
             settings.OLLAMA_TIMEOUT_SECONDS if provider == "ollama" else 45.0
         ),
         max_retries=max_retries,
+        **extra,
     )
 
 
@@ -56,6 +59,7 @@ def create_sync_client(
     *, api_key: str | None = None, timeout: float | None = None, max_retries: int = 0
 ) -> OpenAI:
     provider, configured_key, base_url = provider_settings()
+    extra = {"http_client": httpx.Client(trust_env=False)} if provider == "ollama" else {}
     return OpenAI(
         api_key=api_key or configured_key or require_api_key(),
         base_url=base_url,
@@ -63,4 +67,5 @@ def create_sync_client(
             settings.OLLAMA_TIMEOUT_SECONDS if provider == "ollama" else 45.0
         ),
         max_retries=max_retries,
+        **extra,
     )

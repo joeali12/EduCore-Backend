@@ -17,6 +17,26 @@ export class ApiError extends Error {
   }
 }
 
+const actAsStorageKey = "educore.actAsTeacherId";
+
+export function getActAsTeacherId(): string | null {
+  try {
+    return typeof sessionStorage !== "undefined" ? sessionStorage.getItem(actAsStorageKey) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setActAsTeacherId(teacherUserId: string | null): void {
+  try {
+    if (typeof sessionStorage === "undefined") return;
+    if (teacherUserId) sessionStorage.setItem(actAsStorageKey, teacherUserId);
+    else sessionStorage.removeItem(actAsStorageKey);
+  } catch {
+    /* optional */
+  }
+}
+
 export function isDesktopShell(): boolean {
   return typeof window !== "undefined" && ("__TAURI_INTERNALS__" in window || "__TAURI__" in window);
 }
@@ -71,7 +91,15 @@ export type TokenResponse = {
 
 let refreshInFlight: Promise<boolean> | null = null;
 
-async function refreshAccessToken(): Promise<boolean> {
+export function notifyAuthExpired(): void {
+  tokenStore.clear();
+  setActAsTeacherId(null);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("educore:auth-expired"));
+  }
+}
+
+export async function refreshAccessToken(): Promise<boolean> {
   const refreshToken = tokenStore.getRefresh();
   if (!refreshToken) return false;
   if (refreshInFlight) return refreshInFlight;
@@ -84,7 +112,7 @@ async function refreshAccessToken(): Promise<boolean> {
         body: JSON.stringify({ refreshToken }),
       });
       if (!response.ok) {
-        tokenStore.clear();
+        notifyAuthExpired();
         return false;
       }
       const body = await response.json() as TokenResponse;
@@ -102,30 +130,37 @@ async function refreshAccessToken(): Promise<boolean> {
 async function parseError(response: Response): Promise<ApiError> {
   let body: Partial<ApiErrorBody> = {};
   try { body = await response.json() as ApiErrorBody; } catch { /* empty */ }
-  const fallback = response.status === 429
-    ? "طلبات كتير. استنى شوية وجرب تاني."
-    : response.status === 401
-      ? "انتهت الجلسة، سجّل تاني."
-      : `فشل الطلب (${response.status}).`;
-  return new ApiError(response.status, body, fallback);
+  const rawMessage = (body.message || "").trim();
+  const isAuthError = response.status === 401 || /authentication is required|session has expired|refresh token/i.test(rawMessage);
+  const message = isAuthError
+    ? "انتهت جلستك، من فضلك سجّل الدخول مرة أخرى."
+    : rawMessage || (response.status === 429 ? "طلبات كتير. استنى شوية وجرب تاني." : `فشل الطلب (${response.status}).`);
+  return new ApiError(response.status, { ...body, message }, message);
+}
+
+export async function buildAuthHeaders(extra?: HeadersInit, method = "GET", normalizedPath = "/"): Promise<Headers> {
+  const headers = new Headers(extra);
+  const access = tokenStore.getAccess();
+  if (access && !headers.has("Authorization")) headers.set("Authorization", `Bearer ${access}`);
+  const actAsId = getActAsTeacherId();
+  if (actAsId && !publicWritePaths.has(normalizedPath) && !normalizedPath.startsWith("/auth/logout") && !headers.has("X-EduCore-Act-As")) {
+    headers.set("X-EduCore-Act-As", actAsId);
+  }
+  if (unsafeMethods.has(method.toUpperCase()) && !publicWritePaths.has(normalizedPath) && !isDesktopShell()) {
+    if (!readCookie(csrfCookieName)) await primeCsrfCookie();
+    const csrf = readCookie(csrfCookieName);
+    if (csrf) headers.set("X-CSRF-Token", csrf);
+  }
+  return headers;
 }
 
 export async function apiRequest<T>(path: string, init: RequestInit = {}, retried = false): Promise<T> {
   const method = (init.method || "GET").toUpperCase();
-  const headers = new Headers(init.headers);
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  const headers = await buildAuthHeaders(init.headers, method, normalizedPath);
   headers.set("Accept", "application/json");
   if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
-  }
-
-  const access = tokenStore.getAccess();
-  if (access && !headers.has("Authorization")) headers.set("Authorization", `Bearer ${access}`);
-
-  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-  if (unsafeMethods.has(method) && !publicWritePaths.has(normalizedPath) && !isDesktopShell()) {
-    if (!readCookie(csrfCookieName)) await primeCsrfCookie();
-    const csrf = readCookie(csrfCookieName);
-    if (csrf) headers.set("X-CSRF-Token", csrf);
   }
 
   const url = `${resolveApiBase()}${normalizedPath}`;
@@ -143,7 +178,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}, retrie
 
   if (response.status === 401 && !retried && !publicWritePaths.has(normalizedPath)) {
     if (await refreshAccessToken()) return apiRequest<T>(path, init, true);
-    tokenStore.clear();
+    notifyAuthExpired();
   }
 
   if (!response.ok) throw await parseError(response);
@@ -169,9 +204,11 @@ export function newIdempotencyKey(): string {
 }
 
 export async function apiDownload(path: string): Promise<Blob> {
-  const headers: HeadersInit = { Accept: "application/octet-stream" };
+  const headers: Record<string, string> = { Accept: "application/octet-stream" };
   const access = tokenStore.getAccess();
   if (access) headers.Authorization = `Bearer ${access}`;
+  const actAsId = getActAsTeacherId();
+  if (actAsId) headers["X-EduCore-Act-As"] = actAsId;
   const response = await fetch(`${resolveApiBase()}${path.startsWith("/") ? path : `/${path}`}`, {
     credentials: isDesktopShell() ? "omit" : "include", headers,
   });

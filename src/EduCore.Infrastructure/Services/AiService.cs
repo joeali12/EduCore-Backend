@@ -6,8 +6,10 @@ using EduCore.Application.Abstractions.Services;
 using EduCore.Contracts.Common;
 using EduCore.Contracts.Learning;
 using EduCore.Domain.Academic;
+using EduCore.Domain.Attendance;
 using EduCore.Domain.Common;
 using EduCore.Domain.Exams;
+using EduCore.Domain.Finance;
 using EduCore.Domain.Learning;
 using EduCore.Domain.Platform;
 using Microsoft.EntityFrameworkCore;
@@ -88,6 +90,11 @@ public sealed class AiService(
                     request.QuestionCount,
                     request.TotalMarks,
                     request.Instructions,
+                    easyCount = request.EasyCount,
+                    mediumCount = request.MediumCount,
+                    hardCount = request.HardCount,
+                    questionTypes = request.QuestionTypes,
+                    allowGeneralKnowledge = request.AllowGeneralKnowledge,
                     // Optional grounding text for AI-Final; quiz/hint UX stays on AI-Final.
                     sourceMaterial = string.IsNullOrWhiteSpace(request.SourceMaterial)
                         ? await LoadNoteTextAsync(group.Id, false, cancellationToken)
@@ -116,8 +123,139 @@ public sealed class AiService(
         }
     }
 
+    public async Task<DraftAiExamResponse> DraftExamAsync(CreateAiExamRequest request, CancellationToken cancellationToken)
+    {
+        if (!aiProvider.IsConfigured)
+        {
+            throw new ProviderNotConfiguredException("AI Service");
+        }
+        if (string.IsNullOrWhiteSpace(request.Subject) || string.IsNullOrWhiteSpace(request.Topic))
+        {
+            throw new DomainException("INVALID_AI_REQUEST", "المادة وموضوع الامتحان مطلوبان.");
+        }
+
+        var difficultyTotal = (request.EasyCount ?? 0) + (request.MediumCount ?? 0) + (request.HardCount ?? 0);
+        var effectiveCount = difficultyTotal > 0 ? Math.Clamp(difficultyTotal, 1, 50) : request.QuestionCount;
+        if (effectiveCount is < 1 or > 50)
+        {
+            throw new DomainException("INVALID_AI_REQUEST", "عدد الأسئلة يجب أن يكون بين 1 و 50.");
+        }
+        if (request.TotalMarks <= 0)
+        {
+            throw new DomainException("INVALID_AI_REQUEST", "الدرجة الكلية يجب أن تكون أكبر من صفر.");
+        }
+
+        AiInputPrivacy.EnsureAllowed(request.Subject, request.Topic, request.Instructions, request.SourceMaterial);
+
+        var group = await TeacherScope.Groups(db, tenantContext).AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == request.GroupId, cancellationToken)
+            ?? throw new DomainException("GROUP_NOT_FOUND", "المجموعة غير موجودة.");
+        if (group.Status != GroupStatus.Active)
+        {
+            throw new DomainException("GROUP_NOT_ACTIVE", "يمكن توليد الامتحانات للمجموعات النشطة فقط.");
+        }
+
+        var notes = string.IsNullOrWhiteSpace(request.SourceMaterial)
+            ? await LoadNoteTextAsync(group.Id, false, cancellationToken)
+            : request.SourceMaterial.Trim();
+
+        var tenantId = TenantScope.RequireTenant(tenantContext);
+        var userId = TenantScope.RequireUser(tenantContext);
+        var now = clock.UtcNow;
+
+        await using var transaction = await unitOfWork.BeginAsync(cancellationToken);
+        await quota.EnsureAvailableAsync(cancellationToken);
+        var aiRequest = new AiExamRequest(
+            request.Subject.Trim(),
+            request.Topic.Trim(),
+            effectiveCount,
+            request.TotalMarks,
+            request.Instructions?.Trim(),
+            string.IsNullOrWhiteSpace(notes) ? null : notes,
+            request.EasyCount,
+            request.MediumCount,
+            request.HardCount,
+            request.QuestionTypes,
+            request.AllowGeneralKnowledge || string.IsNullOrWhiteSpace(notes));
+
+        var result = await aiProvider.GenerateExamAsync(aiRequest, cancellationToken);
+        var parsed = AiExamOutputParser.Parse(result.Json);
+
+        var job = new AiJob
+        {
+            TenantId = tenantId,
+            GroupId = group.Id,
+            JobType = "ExamDraftDirect",
+            Status = AiJobStatus.Completed,
+            InputJson = JsonSerializer.Serialize(new
+            {
+                groupId = group.Id,
+                subject = request.Subject.Trim(),
+                topic = request.Topic.Trim(),
+                questionCount = effectiveCount,
+                totalMarks = request.TotalMarks,
+                easyCount = request.EasyCount,
+                mediumCount = request.MediumCount,
+                hardCount = request.HardCount,
+                questionTypes = request.QuestionTypes
+            }, JsonOptions),
+            OutputJson = result.Json,
+            Model = result.Model,
+            PromptTokens = result.PromptTokens,
+            CompletionTokens = result.CompletionTokens,
+            CostUsd = result.CostUsd,
+            RequestedByUserId = userId,
+            RetentionDeleteAfter = now.AddDays(30),
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+        db.AiJobs.Add(job);
+        await audit.WriteAsync(tenantId, userId, AuditActorType.User, "ai.exam.drafted", "AiJob", job.Id,
+            null, new { request.Subject, request.Topic, effectiveCount, parsed.GroundedInNotes }, null, null, cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        return new DraftAiExamResponse(
+            parsed.Title,
+            parsed.Instructions,
+            parsed.GroundedInNotes || !string.IsNullOrWhiteSpace(notes),
+            result.Model,
+            parsed.Questions.Select(q => new DraftExamQuestionDto(
+                q.Text,
+                q.Marks,
+                q.QuestionType,
+                q.Difficulty,
+                q.Options ?? [],
+                q.AnswerKey)).ToList());
+    }
+
     public async Task<AskAiResponse> AskAsync(AskAiRequest request, CancellationToken cancellationToken)
     {
+        var aiRequest = await PrepareAskRequestAsync(request, cancellationToken);
+        var result = await aiProvider.AskAsync(aiRequest, cancellationToken);
+        return new AskAiResponse(result.Answer, "Volt IQ");
+    }
+
+    public async IAsyncEnumerable<string> AskStreamAsync(
+        AskAiRequest request,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var aiRequest = await PrepareAskRequestAsync(request, cancellationToken);
+        await foreach (var token in aiProvider.AskStreamAsync(aiRequest, cancellationToken))
+        {
+            yield return token;
+        }
+    }
+
+    private async Task<AiAskRequest> PrepareAskRequestAsync(AskAiRequest request, CancellationToken cancellationToken)
+    {
+        if (tenantContext.ActingAsUserId is not null ||
+            await TeacherScope.HasRoleAsync(db, tenantContext, MembershipRole.Secretary, cancellationToken) ||
+            await TeacherScope.HasRoleAsync(db, tenantContext, MembershipRole.Teacher, cancellationToken))
+        {
+            throw new DomainException("AI_CHAT_FORBIDDEN", "المساعد التفاعلي Volt IQ متاح فقط لمدير السنتر والمدرس المستقل والطالب.");
+        }
+
         if (!aiProvider.IsConfigured)
         {
             throw new ProviderNotConfiguredException("OpenAI");
@@ -129,21 +267,26 @@ public sealed class AiService(
         }
 
         AiInputPrivacy.EnsureAllowed(request.Question, request.Subject);
+        if (request.GroupId is { } groupId)
+        {
+            await TeacherScope.EnsureGroupAccessAsync(db, tenantContext, groupId, cancellationToken);
+        }
+
         var isStudent = await TeacherScope.HasRoleAsync(db, tenantContext, MembershipRole.Student, cancellationToken);
         var question = request.Question.Trim();
-        var aboutOps = LooksLikeOperationsQuestion(question);
-        var aboutLesson = LooksLikeLessonQuestion(question);
-        var notes = aboutOps ? "" : await LoadNoteTextAsync(null, isStudent, cancellationToken);
-        var memory = aboutLesson && !aboutOps
+        var isGreeting = LooksLikeGreetingOrSmallTalk(question);
+        var aboutOps = !isGreeting && LooksLikeOperationsQuestion(question);
+        var aboutLesson = !isGreeting && LooksLikeLessonQuestion(question);
+        var notes = (isGreeting || aboutOps)
+            ? ""
+            : await LoadNoteTextAsync(request.GroupId, isStudent, cancellationToken);
+        var memory = isGreeting || (aboutLesson && !aboutOps)
             ? ""
             : await BuildAccountMemoryAsync(isStudent, aboutOps, cancellationToken);
-        var style = isStudent
-            ? "إتكلم عامية مصرية قحّة زي أصحاب المذاكرة. افهم الاختصار والسخرية والعربيزي. متكتبش فصحى. لو ناقص اسأل. متفرغش الدرس."
-            : "إتكلم عامية مصرية قحّة زي زميل في السنتر. افهم السياق والاختصار. متكتبش فصحى خدمة عملاء. متسردش الكشف إلا لو طلب.";
-        var parts = new List<string> { style };
+        var parts = new List<string>();
         if (!string.IsNullOrWhiteSpace(notes))
         {
-            parts.Add(notes.Length > 12_000 ? notes[..12_000] : notes);
+            parts.Add("مذكرات المجموعة:\n" + (notes.Length > 10_000 ? notes[..10_000] : notes));
         }
 
         if (!string.IsNullOrWhiteSpace(memory))
@@ -157,19 +300,22 @@ public sealed class AiService(
         }
 
         var material = string.Join("\n\n", parts);
-        if (material.Length > 20_000)
+        if (material.Length > 18_000)
         {
-            material = material[..20_000];
+            material = material[..18_000];
         }
         var history = (request.History ?? [])
             .Where(turn => !string.IsNullOrWhiteSpace(turn.Role) && !string.IsNullOrWhiteSpace(turn.Content))
-            .Take(8)
-            .Select(turn => new AiAskTurn(turn.Role.Trim(), turn.Content.Trim()[..Math.Min(turn.Content.Trim().Length, 800)]))
+            .TakeLast(4)
+            .Select(turn => new AiAskTurn(turn.Role.Trim(), turn.Content.Trim()[..Math.Min(turn.Content.Trim().Length, 350)]))
             .ToList();
-        var result = await aiProvider.AskAsync(
-            new AiAskRequest(question, material, request.Subject, history, isStudent ? "student" : "teacher"),
-            cancellationToken);
-        return new AskAiResponse(result.Answer, result.Model);
+        return new AiAskRequest(question, material, request.Subject, history, isStudent ? "student" : "teacher");
+    }
+
+    public async Task<AiStatusResponse> GetStatusAsync(CancellationToken cancellationToken)
+    {
+        var status = await aiProvider.GetStatusAsync(cancellationToken);
+        return new AiStatusResponse(status.Available, "Volt IQ", status.Available ? "Volt IQ" : null, status.Message);
     }
 
     private async Task<string> LoadNoteTextAsync(Guid? groupId, bool isStudent, CancellationToken cancellationToken)
@@ -222,12 +368,31 @@ public sealed class AiService(
         return string.Join("\n\n", parts);
     }
 
+    private static bool LooksLikeGreetingOrSmallTalk(string question)
+    {
+        if (question.Length > 45 || LooksLikeOperationsQuestion(question) || LooksLikeLessonQuestion(question))
+        {
+            return false;
+        }
+
+        string[] hints =
+        [
+            "ازيك", "أزيك", "ازي", "عامل ايه", "عامل إيه", "عاملين", "السلام", "اهلا", "أهلا", "هلا",
+            "صباح", "مساء", "هاي", "الو", "ألو", "hi", "hello", "فحل", "زابري", "شغال", "موجود",
+            "انت مين", "أنت مين", "اخبارك", "أخبارك"
+        ];
+        return hints.Any(hint => question.Contains(hint, StringComparison.OrdinalIgnoreCase));
+    }
+
     private static bool LooksLikeOperationsQuestion(string question)
     {
         string[] hints =
         [
-            "طالب", "طلاب", "عيال", "مستحق", "تحصيل", "فلوس", "دفع", "فاتور", "مجموعة", "حضور", "درجة", "درجات",
-            "امتحان", "نتائج", "سكرتير", "ولي"
+            "طالب", "طلاب", "عيال", "مستحق", "تحصيل", "فلوس", "دفع", "مدفعش", "مدفعتش", "دفعوش",
+            "متبقي", "فاتور", "مجموعة", "مجموعات", "حضور", "غياب", "غاب", "حضر", "درجة", "درجات",
+            "امتحان", "ممتحنش", "امتحن", "نتائج", "سكرتير", "ولي", "كام", "عملنا", "دخل",
+            "إيراد", "ايراد", "خزنة", "خزنه", "مصروف", "مصاريف", "النهارده", "النهاردة", "الشهر",
+            "متأخر", "احصائيات", "إحصائيات", "ملخص", "وضع"
         ];
         return hints.Any(hint => question.Contains(hint, StringComparison.OrdinalIgnoreCase));
     }
@@ -246,13 +411,13 @@ public sealed class AiService(
     {
         var groups = await TeacherScope.Groups(db, tenantContext).AsNoTracking()
             .Where(group => group.Status != GroupStatus.Archived)
-            .Select(group => new { group.Name, group.Subject })
+            .Select(group => new { group.Id, group.Name, group.Subject })
             .Take(20)
             .ToListAsync(cancellationToken);
         var groupLine = groups.Count == 0
-            ? "لا توجد مجموعات ظاهرة لهذا الحساب."
+            ? "لا توجد مجموعات."
             : string.Join("؛ ", groups.Select(group =>
-                string.IsNullOrWhiteSpace(group.Subject) ? group.Name : $"{group.Name} / {group.Subject}"));
+                string.IsNullOrWhiteSpace(group.Subject) ? group.Name : $"{group.Name} ({group.Subject})"));
 
         if (isStudent)
         {
@@ -278,41 +443,182 @@ public sealed class AiService(
                         (invoice.Status == InvoiceStatus.Issued || invoice.Status == InvoiceStatus.PartiallyPaid))
                     .SumAsync(invoice => invoice.TotalAmount - invoice.PaidAmount, cancellationToken);
             return $"""
-                سياق الحساب (طالب — استخدمه فقط لو السؤال عنه. لا تذكر هواتف أو بريد):
+                بيانات حقيقية من قاعدة البيانات (طالب — التزم بها حرفياً ولا تذكر هواتف أو بريد):
                 الاسم: {name}
                 المجموعات: {groupLine}
                 الدرجات: {markLine}
-                المتبقي المالي التقريبي: {due:0.##}
+                المتبقي المالي: {due:0.##} ج.م
                 """;
         }
 
-        var studentCount = await TeacherScope.Students(db, tenantContext).CountAsync(cancellationToken);
-        var exams = await TeacherScope.Exams(db, tenantContext).AsNoTracking()
-            .OrderByDescending(exam => exam.CreatedAt)
-            .Select(exam => new { exam.Title, exam.Status })
-            .Take(8)
+        var cairoOffset = TimeSpan.FromHours(2);
+        var cairoNow = clock.UtcNow.ToOffset(cairoOffset);
+        var todayLocalStart = new DateTimeOffset(cairoNow.Year, cairoNow.Month, cairoNow.Day, 0, 0, 0, cairoOffset);
+        var todayStartUtc = todayLocalStart.ToUniversalTime();
+        var tomorrowStartUtc = todayStartUtc.AddDays(1);
+        var monthStartUtc = new DateTimeOffset(cairoNow.Year, cairoNow.Month, 1, 0, 0, 0, cairoOffset).ToUniversalTime();
+        var todayDate = DateOnly.FromDateTime(cairoNow.DateTime);
+        var monthStartDate = new DateOnly(cairoNow.Year, cairoNow.Month, 1);
+
+        var activeStudents = await TeacherScope.Students(db, tenantContext).AsNoTracking()
+            .Where(student => student.Status == StudentStatus.Active)
+            .OrderBy(student => student.FullName)
+            .Select(student => new { student.Id, student.FullName })
             .ToListAsync(cancellationToken);
-        var examLine = exams.Count == 0
-            ? "لا توجد امتحانات ظاهرة."
-            : string.Join("؛ ", exams.Select(exam => $"{exam.Title} ({exam.Status})"));
-        var names = "اختصر. اذكر أسماء فقط لو السؤال طلب كده.";
-        if (includeRoster)
+        var activeStudentIds = activeStudents.Select(s => s.Id).ToHashSet();
+
+        // Today's and monthly completed payments (tenant-scoped via global query filter)
+        var monthPayments = await db.Payments.AsNoTracking()
+            .Where(payment =>
+                payment.Status == PaymentStatus.Completed &&
+                payment.PaidAt != null &&
+                payment.PaidAt >= monthStartUtc)
+            .Select(payment => new { payment.StudentId, payment.Amount, payment.PaidAt })
+            .ToListAsync(cancellationToken);
+
+        var scopedMonthPayments = monthPayments
+            .Where(p => activeStudentIds.Count == 0 || activeStudentIds.Contains(p.StudentId))
+            .ToList();
+        var todayPayments = scopedMonthPayments
+            .Where(p => p.PaidAt >= todayStartUtc && p.PaidAt < tomorrowStartUtc)
+            .ToList();
+        var todayCollected = todayPayments.Sum(p => p.Amount);
+        var monthCollected = scopedMonthPayments.Sum(p => p.Amount);
+        var paidThisMonthIds = scopedMonthPayments.Select(p => p.StudentId).ToHashSet();
+
+        // Expenses today and this month
+        var monthExpenseRows = await db.Expenses.AsNoTracking()
+            .Where(expense => expense.Status != ExpenseStatus.Reversed && expense.ExpenseDate >= monthStartDate)
+            .Select(expense => new { expense.ExpenseDate, expense.Amount })
+            .ToListAsync(cancellationToken);
+        var todayExpenses = monthExpenseRows.Where(e => e.ExpenseDate == todayDate).Sum(e => e.Amount);
+        var monthExpenses = monthExpenseRows.Sum(e => e.Amount);
+
+        // Open unpaid/partially paid invoices joined to visible students
+        var openInvoiceRows = await (
+            from invoice in db.Invoices.AsNoTracking()
+            join student in TeacherScope.Students(db, tenantContext).AsNoTracking() on invoice.StudentId equals student.Id
+            where invoice.StudentId != null &&
+                  (invoice.Status == InvoiceStatus.Issued || invoice.Status == InvoiceStatus.PartiallyPaid) &&
+                  invoice.TotalAmount > invoice.PaidAmount
+            select new
+            {
+                student.Id,
+                student.FullName,
+                Remaining = invoice.TotalAmount - invoice.PaidAmount
+            }
+        ).ToListAsync(cancellationToken);
+
+        var openBalances = openInvoiceRows
+            .GroupBy(row => new { row.Id, row.FullName })
+            .Select(g => new { g.Key.Id, g.Key.FullName, Remaining = g.Sum(x => x.Remaining) })
+            .OrderByDescending(x => x.Remaining)
+            .ToList();
+        var totalOutstanding = openBalances.Sum(x => x.Remaining);
+        var unpaidInvoiceLine = openBalances.Count == 0
+            ? "لا يوجد طلاب عليهم فواتير متأخرة (0 ج.م)"
+            : string.Join("، ", openBalances.Take(15).Select(x => $"{x.FullName} (متبقي {x.Remaining:0.##} ج.م)"));
+
+        var noPaymentThisMonth = activeStudents
+            .Where(s => !paidThisMonthIds.Contains(s.Id))
+            .Select(s => s.FullName)
+            .ToList();
+        var noPaymentLine = noPaymentThisMonth.Count == 0
+            ? "كل الطلاب سددوا دفعات هذا الشهر"
+            : string.Join("، ", noPaymentThisMonth.Take(15)) +
+              (noPaymentThisMonth.Count > 15 ? $" (وآخرون: {noPaymentThisMonth.Count - 15})" : "");
+
+        // Exam submission status for up to 2 latest approved/published exams
+        var publishedExams = await TeacherScope.Exams(db, tenantContext).AsNoTracking()
+            .Where(exam => exam.Status == ExamStatus.Approved || exam.Status == ExamStatus.Published)
+            .OrderByDescending(exam => exam.CreatedAt)
+            .Select(exam => new { exam.Id, exam.Title, exam.GroupId, exam.Status })
+            .Take(2)
+            .ToListAsync(cancellationToken);
+
+        var examStatusLines = new List<string>();
+        if (publishedExams.Count > 0)
         {
-            var students = await TeacherScope.Students(db, tenantContext).AsNoTracking()
-                .Where(student => student.Status == StudentStatus.Active)
-                .OrderBy(student => student.FullName)
-                .Select(student => student.FullName)
-                .Take(20)
+            var examIds = publishedExams.Select(e => e.Id).ToList();
+            var examGroupIds = publishedExams.Select(e => e.GroupId).Distinct().ToList();
+
+            var enrolledByGroup = await (
+                from enrollment in db.Enrollments.AsNoTracking()
+                join student in TeacherScope.Students(db, tenantContext).AsNoTracking() on enrollment.StudentId equals student.Id
+                where examGroupIds.Contains(enrollment.GroupId) &&
+                      enrollment.Status == EnrollmentStatus.Active &&
+                      student.Status == StudentStatus.Active
+                select new { enrollment.GroupId, student.Id, student.FullName }
+            ).ToListAsync(cancellationToken);
+
+            var submissionRows = await db.ExamSubmissions.AsNoTracking()
+                .Where(sub => examIds.Contains(sub.ExamId))
+                .Select(sub => new { sub.ExamId, sub.StudentId })
                 .ToListAsync(cancellationToken);
-            names = students.Count == 0 ? "لا يوجد طلاب ظاهرين." : string.Join("، ", students);
+            var markRows = await db.ExamMarks.AsNoTracking()
+                .Where(mark => examIds.Contains(mark.ExamId))
+                .Select(mark => new { mark.ExamId, mark.StudentId })
+                .ToListAsync(cancellationToken);
+
+            foreach (var exam in publishedExams)
+            {
+                var enrolled = enrolledByGroup
+                    .Where(e => e.GroupId == exam.GroupId)
+                    .DistinctBy(e => e.Id)
+                    .ToList();
+                var doneIds = submissionRows.Where(s => s.ExamId == exam.Id).Select(s => s.StudentId)
+                    .Concat(markRows.Where(m => m.ExamId == exam.Id).Select(m => m.StudentId))
+                    .ToHashSet();
+
+                if (enrolled.Count == 0)
+                {
+                    examStatusLines.Add($"{exam.Title}: لا يوجد طلاب مسجلون في المجموعة");
+                    continue;
+                }
+
+                var missing = enrolled.Where(e => !doneIds.Contains(e.Id)).Select(e => e.FullName).ToList();
+                var submittedCount = enrolled.Count - missing.Count;
+                var missingText = missing.Count == 0
+                    ? "الكل امتحن"
+                    : string.Join("، ", missing.Take(12)) + (missing.Count > 12 ? $" (+{missing.Count - 12})" : "");
+                examStatusLines.Add($"{exam.Title}: امتحن {submittedCount}/{enrolled.Count} | لم يمتحنوا ({missing.Count}): {missingText}");
+            }
+        }
+        else
+        {
+            var draftCount = await TeacherScope.Exams(db, tenantContext).CountAsync(cancellationToken);
+            examStatusLines.Add(draftCount == 0
+                ? "لا توجد امتحانات مسجلة."
+                : $"لا توجد امتحانات منشورة أو معتمدة حالياً (عدد المسودات: {draftCount}).");
         }
 
+        // Today's attendance
+        var todayAttendance = await db.AttendanceRecords.AsNoTracking()
+            .Where(record => record.RecordedAt >= todayStartUtc && record.RecordedAt < tomorrowStartUtc)
+            .Select(record => record.Status)
+            .ToListAsync(cancellationToken);
+        var presentCount = todayAttendance.Count(s => s == AttendanceStatus.Present);
+        var lateCount = todayAttendance.Count(s => s == AttendanceStatus.Late);
+        var absentCount = todayAttendance.Count(s => s == AttendanceStatus.Absent);
+
+        var rosterLine = includeRoster
+            ? (activeStudents.Count == 0
+                ? "لا يوجد طلاب نشطون."
+                : string.Join("، ", activeStudents.Take(20).Select(s => s.FullName)))
+            : "مختصر";
+
         return $"""
-            سياق الحساب (معلم — الأسماء حسب صلاحياتك فقط. لا تذكر هواتف أو بريد):
-            عدد الطلاب: {studentCount}
-            المجموعات: {groupLine}
-            الطلاب: {names}
-            الامتحانات: {examLine}
+            بيانات حقيقية من قاعدة البيانات (التزم بها حرفياً ولا تخترع أي رقم أو اسم، ولا تذكر هواتف أو بريد):
+            - عدد الطلاب النشطين: {activeStudents.Count}
+            - المجموعات ({groups.Count}): {groupLine}
+            - تحصيل اليوم: {todayCollected:0.##} ج.م ({todayPayments.Count} دفعة)
+            - تحصيل الشهر: {monthCollected:0.##} ج.م ({scopedMonthPayments.Count} دفعة)
+            - المصروفات: اليوم {todayExpenses:0.##} ج.م | الشهر {monthExpenses:0.##} ج.م
+            - فواتير غير مسددة (إجمالي {totalOutstanding:0.##} ج.م): {unpaidInvoiceLine}
+            - طلاب بدون دفعات هذا الشهر ({noPaymentThisMonth.Count}): {noPaymentLine}
+            - الامتحانات: {string.Join(" || ", examStatusLines)}
+            - حضور اليوم: {presentCount} حاضر، {lateCount} متأخر، {absentCount} غائب
+            - أسماء الطلاب: {rosterLine}
             """;
     }
 
@@ -436,6 +742,9 @@ public sealed class AiService(
                             SortOrder = sortOrder++,
                             Text = question.Text,
                             Marks = Money.Round(question.Marks),
+                            QuestionType = question.QuestionType,
+                            Difficulty = question.Difficulty,
+                            Options = question.Options?.ToList() ?? [],
                             AnswerKey = question.AnswerKey,
                             CreatedAt = now,
                             UpdatedAt = now

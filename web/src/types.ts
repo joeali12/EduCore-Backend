@@ -11,6 +11,9 @@ export type User = {
   permissions?: string[];
   tenantId?: string | null;
   tenantName?: string | null;
+  realUserId?: string | null;
+  actingAsUserId?: string | null;
+  actingAsFullName?: string | null;
   accountType?: string;
   preferences?: string[];
 };

@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using EduCore.Application.Abstractions.Services;
 using EduCore.Application.Common;
 using EduCore.Contracts.Auth;
@@ -20,6 +22,7 @@ public sealed partial class AuthService
         passwordPolicy.Validate(request.Password);
 
         var username = request.Username.Trim();
+        var tokenHash = tokens.HashToken(request.Token);
         var now = clock.UtcNow;
         Student student;
         User user;
@@ -27,20 +30,35 @@ public sealed partial class AuthService
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         try
         {
-            student = await db.Students.IgnoreQueryFilters()
-                .SingleOrDefaultAsync(x => x.StudentCode == username, cancellationToken)
-                ?? throw new DomainException("STUDENT_INVITE_INVALID", "اسم المستخدم أو رابط التفعيل غير صحيح.");
-
-            if (student.UserId is not null)
+            List<Student> matches;
+            await db.Database.ExecuteSqlRawAsync("SELECT set_config('app.student_lookup', 'true', true)", cancellationToken);
+            try
             {
-                throw new DomainException("STUDENT_ALREADY_ACTIVE", "الحساب اتفعل قبل كده. سجّل الدخول باسم المستخدم.");
+                matches = await db.Students.IgnoreQueryFilters()
+                    .Where(x => x.StudentCode == username && x.ActivationTokenHash == tokenHash)
+                    .Take(2)
+                    .ToListAsync(cancellationToken);
+            }
+            finally
+            {
+                await db.Database.ExecuteSqlRawAsync("SELECT set_config('app.student_lookup', 'false', true)", cancellationToken);
             }
 
-            if (student.ActivationExpiresAt is null || student.ActivationExpiresAt <= now ||
-                string.IsNullOrWhiteSpace(student.ActivationTokenHash) ||
-                !string.Equals(student.ActivationTokenHash, tokens.HashToken(request.Token), StringComparison.Ordinal))
+            if (matches.Count != 1)
             {
-                throw new DomainException("STUDENT_INVITE_INVALID", "رابط التفعيل منتهي أو غير صحيح. اطلب رابط جديد من المدرس.");
+                throw new DomainException("STUDENT_INVITE_INVALID", "اسم المستخدم أو رابط التفعيل غير صحيح أو منتهي.");
+            }
+
+            student = matches[0];
+            if (student.UserId is not null ||
+                student.ActivationExpiresAt is null ||
+                student.ActivationExpiresAt <= now ||
+                string.IsNullOrWhiteSpace(student.ActivationTokenHash) ||
+                !CryptographicOperations.FixedTimeEquals(
+                    Encoding.UTF8.GetBytes(student.ActivationTokenHash),
+                    Encoding.UTF8.GetBytes(tokenHash)))
+            {
+                throw new DomainException("STUDENT_INVITE_INVALID", "اسم المستخدم أو رابط التفعيل غير صحيح أو منتهي.");
             }
 
             var email = StudentPortalEmail(student.Id);
@@ -92,10 +110,15 @@ public sealed partial class AuthService
         }
         catch
         {
-            await transaction.RollbackAsync(cancellationToken);
+            if (db.Database.CurrentTransaction is not null)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+            }
             throw;
         }
 
+        db.ChangeTracker.Clear();
+        tenantContext.SetUser(user.Id, false);
         return await IssueApiTokensAsync(new TokenLoginRequest(user.Email, request.Password, student.TenantId), ip, userAgent, cancellationToken);
     }
 
@@ -106,12 +129,38 @@ public sealed partial class AuthService
         CancellationToken cancellationToken)
     {
         var username = request.Username.Trim();
-        var student = await db.Students.IgnoreQueryFilters().AsNoTracking()
-            .SingleOrDefaultAsync(x => x.StudentCode == username, cancellationToken)
-            ?? throw new DomainException("INVALID_CREDENTIALS", "اسم المستخدم أو كلمة المرور غير صحيحين.");
-        if (student.UserId is null)
+        Student? student;
+        await using (var lookupTx = await db.Database.BeginTransactionAsync(cancellationToken))
         {
-            throw new DomainException("STUDENT_NOT_ACTIVE", "الحساب لسه متفعلش. افتح رابط الدعوة الأول.");
+            await db.Database.ExecuteSqlRawAsync("SELECT set_config('app.student_lookup', 'true', true)", cancellationToken);
+            try
+            {
+                var query = db.Students.IgnoreQueryFilters().AsNoTracking()
+                    .Where(x => x.StudentCode == username);
+                if (request.TenantId is { } requestedTenantId)
+                {
+                    query = query.Where(x => x.TenantId == requestedTenantId);
+                }
+
+                var matches = await query.Take(2).ToListAsync(cancellationToken);
+                if (matches.Count > 1)
+                {
+                    throw new DomainException("TENANT_REQUIRED", "يرجى تحديد المركز الدراسي لتسجيل الدخول.");
+                }
+
+                student = matches.Count == 1 ? matches[0] : null;
+            }
+            finally
+            {
+                await db.Database.ExecuteSqlRawAsync("SELECT set_config('app.student_lookup', 'false', true)", cancellationToken);
+            }
+
+            await lookupTx.CommitAsync(cancellationToken);
+        }
+
+        if (student is null || student.UserId is null)
+        {
+            throw new DomainException("INVALID_CREDENTIALS", "اسم المستخدم أو كلمة المرور غير صحيحين.");
         }
 
         var user = await db.Users.IgnoreQueryFilters().AsNoTracking()

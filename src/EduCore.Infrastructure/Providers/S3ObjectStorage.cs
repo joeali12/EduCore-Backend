@@ -22,7 +22,7 @@ public sealed class S3ObjectStorage(IOptions<ProviderOptions> options) : IObject
     public Task<ObjectUploadTicket> CreateUploadUrlAsync(string objectKey, string contentType, TimeSpan lifetime, CancellationToken cancellationToken)
     {
         EnsureConfigured();
-        using var client = CreateClient();
+        using var client = CreatePresignClient();
         var url = client.GetPreSignedURL(new GetPreSignedUrlRequest
         {
             BucketName = _options.Bucket,
@@ -31,7 +31,7 @@ public sealed class S3ObjectStorage(IOptions<ProviderOptions> options) : IObject
             Expires = DateTime.UtcNow.Add(lifetime),
             ContentType = contentType
         });
-        return Task.FromResult(new ObjectUploadTicket(ToBrowserUrl(url), objectKey, DateTimeOffset.UtcNow.Add(lifetime)));
+        return Task.FromResult(new ObjectUploadTicket(url, objectKey, DateTimeOffset.UtcNow.Add(lifetime)));
     }
 
     public Task<string> CreateDownloadUrlAsync(string objectKey, TimeSpan lifetime, CancellationToken cancellationToken)
@@ -44,7 +44,7 @@ public sealed class S3ObjectStorage(IOptions<ProviderOptions> options) : IObject
             return Task.FromResult(CreateCloudFrontSignedUrl(objectKey, lifetime));
         }
 
-        using var client = CreateClient();
+        using var client = CreatePresignClient();
         var url = client.GetPreSignedURL(new GetPreSignedUrlRequest
         {
             BucketName = _options.Bucket,
@@ -52,7 +52,7 @@ public sealed class S3ObjectStorage(IOptions<ProviderOptions> options) : IObject
             Verb = HttpVerb.GET,
             Expires = DateTime.UtcNow.Add(lifetime)
         });
-        return Task.FromResult(ToBrowserUrl(url));
+        return Task.FromResult(url);
     }
 
     public async Task<ObjectMetadata?> GetMetadataAsync(string objectKey, CancellationToken cancellationToken)
@@ -104,16 +104,20 @@ public sealed class S3ObjectStorage(IOptions<ProviderOptions> options) : IObject
         }, cancellationToken);
     }
 
-    private AmazonS3Client CreateClient()
+    private AmazonS3Client CreatePresignClient() =>
+        CreateClient(string.IsNullOrWhiteSpace(_options.PublicServiceUrl) ? _options.ServiceUrl : _options.PublicServiceUrl);
+
+    private AmazonS3Client CreateClient(string? serviceUrlOverride = null)
     {
         var config = new AmazonS3Config
         {
             RegionEndpoint = RegionEndpoint.GetBySystemName(string.IsNullOrWhiteSpace(_options.Region) ? "me-central-1" : _options.Region),
             ForcePathStyle = _options.ForcePathStyle
         };
-        if (!string.IsNullOrWhiteSpace(_options.ServiceUrl))
+        var serviceUrl = serviceUrlOverride ?? _options.ServiceUrl;
+        if (!string.IsNullOrWhiteSpace(serviceUrl))
         {
-            config.ServiceURL = _options.ServiceUrl;
+            config.ServiceURL = serviceUrl;
         }
 
         return string.IsNullOrWhiteSpace(_options.AccessKeyId) || string.IsNullOrWhiteSpace(_options.SecretAccessKey)
@@ -148,19 +152,6 @@ public sealed class S3ObjectStorage(IOptions<ProviderOptions> options) : IObject
         var encodedPolicy = Convert.ToBase64String(policyBytes).Replace('+', '-').Replace('=', '_').Replace('/', '~');
         var encodedSignature = Convert.ToBase64String(signature).Replace('+', '-').Replace('=', '_').Replace('/', '~');
         return $"{resource}?Policy={encodedPolicy}&Signature={encodedSignature}&Key-Pair-Id={Uri.EscapeDataString(_options.CloudFrontKeyPairId!)}";
-    }
-
-    private string ToBrowserUrl(string url)
-    {
-        var internalUrl = _options.ServiceUrl?.TrimEnd('/');
-        var publicUrl = _options.PublicServiceUrl?.TrimEnd('/');
-        if (string.IsNullOrWhiteSpace(internalUrl) || string.IsNullOrWhiteSpace(publicUrl) ||
-            string.Equals(internalUrl, publicUrl, StringComparison.OrdinalIgnoreCase))
-        {
-            return url;
-        }
-
-        return url.Replace(internalUrl, publicUrl, StringComparison.OrdinalIgnoreCase);
     }
 
     private void EnsureConfigured()

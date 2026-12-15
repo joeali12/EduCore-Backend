@@ -47,6 +47,7 @@ public sealed partial class StudentService(
             query = query.Where(x =>
                 EF.Functions.ILike(x.FullName, $"%{term}%") ||
                 EF.Functions.ILike(x.StudentCode, $"%{term}%") ||
+                (x.Phone != null && EF.Functions.ILike(x.Phone, $"%{term}%")) ||
                 (x.GuardianPhone != null && EF.Functions.ILike(x.GuardianPhone, $"%{term}%")));
         }
 
@@ -60,7 +61,24 @@ public sealed partial class StudentService(
         var items = rows.Take(limit).ToList();
         var next = hasMore && items.Count > 0 ? PageCursor.Encode(items[^1].CreatedAt, items[^1].Id) : null;
         var canReadParents = TeacherScope.CanReadParents(tenantContext);
-        return new PagedResult<StudentResponse>(items.Select(student => ToResponse(student, canReadParents)).ToList(), next);
+        var studentIds = items.Select(x => x.Id).ToList();
+        var activeGroups = studentIds.Count == 0
+            ? new Dictionary<Guid, (Guid GroupId, string GroupName)>()
+            : (await (
+                from enrollment in db.Enrollments.AsNoTracking()
+                join grp in db.Groups.AsNoTracking() on enrollment.GroupId equals grp.Id
+                where studentIds.Contains(enrollment.StudentId) && enrollment.Status == EnrollmentStatus.Active
+                orderby enrollment.EnrolledAt descending
+                select new { enrollment.StudentId, GroupId = grp.Id, GroupName = grp.Name }
+            ).ToListAsync(cancellationToken))
+                .GroupBy(x => x.StudentId)
+                .ToDictionary(g => g.Key, g => (g.First().GroupId, g.First().GroupName));
+
+        return new PagedResult<StudentResponse>(items.Select(student =>
+        {
+            var hasGroup = activeGroups.TryGetValue(student.Id, out var pair);
+            return ToResponse(student, canReadParents, hasGroup ? pair.GroupId : null, hasGroup ? pair.GroupName : null);
+        }).ToList(), next);
     }
 
     public async Task<StudentResponse> GetAsync(Guid id, CancellationToken cancellationToken)
@@ -68,7 +86,14 @@ public sealed partial class StudentService(
         var student = await TeacherScope.Students(db, tenantContext).AsNoTracking()
             .SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
             ?? throw new DomainException("STUDENT_NOT_FOUND", "Student not found.");
-        return ToResponse(student, TeacherScope.CanReadParents(tenantContext));
+        var activeGroup = await (
+            from enrollment in db.Enrollments.AsNoTracking()
+            join grp in db.Groups.AsNoTracking() on enrollment.GroupId equals grp.Id
+            where enrollment.StudentId == student.Id && enrollment.Status == EnrollmentStatus.Active
+            orderby enrollment.EnrolledAt descending
+            select new { grp.Id, grp.Name }
+        ).FirstOrDefaultAsync(cancellationToken);
+        return ToResponse(student, TeacherScope.CanReadParents(tenantContext), activeGroup?.Id, activeGroup?.Name);
     }
 
     public async Task<StudentResponse> CreateAsync(CreateStudentRequest request, CancellationToken cancellationToken)
@@ -118,6 +143,7 @@ public sealed partial class StudentService(
                 Gender = Clean(request.Gender),
                 Notes = Clean(request.Notes),
                 Phone = Clean(request.Phone),
+                AgreedFee = request.AgreedFee is >= 0 ? Money.Round(request.AgreedFee.Value) : group?.MonthlyFee,
                 EnrolledAt = DateOnly.FromDateTime(DateTime.UtcNow),
                 CreatedByUserId = userId,
                 ActivationTokenHash = tokens?.HashToken(rawToken) ?? Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rawToken))),
@@ -197,6 +223,8 @@ public sealed partial class StudentService(
             if (request.GuardianPhone is not null) student.GuardianPhone = Clean(request.GuardianPhone);
             if (request.GuardianEmail is not null) student.GuardianEmail = Clean(request.GuardianEmail)?.ToLowerInvariant();
             if (request.Notes is not null) student.Notes = Clean(request.Notes);
+            if (request.Phone is not null) student.Phone = Clean(request.Phone);
+            if (request.AgreedFee is >= 0) student.AgreedFee = Money.Round(request.AgreedFee.Value);
             if (request.DateOfBirth is not null) student.DateOfBirth = request.DateOfBirth;
             student.Status = targetStatus;
 
@@ -211,6 +239,48 @@ public sealed partial class StudentService(
             await transaction.RollbackAsync(cancellationToken);
             throw;
         }
+    }
+
+    public async Task<StudentResponse> ReissueInviteAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var tenantId = TenantScope.RequireTenant(tenantContext);
+        var userId = TenantScope.RequireUser(tenantContext);
+        var student = await TeacherScope.Students(db, tenantContext)
+            .SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
+            ?? throw new DomainException("STUDENT_NOT_FOUND", "Student not found.");
+
+        if (student.UserId is not null)
+        {
+            throw new DomainException("STUDENT_ALREADY_ACTIVE", "الحساب متفعل بالفعل.");
+        }
+
+        var now = clock?.UtcNow ?? DateTimeOffset.UtcNow;
+        var rawToken = tokens?.CreateToken(16) ?? Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+        student.ActivationTokenHash = tokens?.HashToken(rawToken) ?? Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rawToken)));
+        student.ActivationExpiresAt = now.AddDays(14);
+        if (string.IsNullOrWhiteSpace(student.QrPayload))
+        {
+            student.QrPayload = StudentUsername.QrPayload(student.Id, student.StudentCode);
+        }
+
+        var activeGroup = await (
+            from enrollment in db.Enrollments.AsNoTracking()
+            join grp in db.Groups.AsNoTracking() on enrollment.GroupId equals grp.Id
+            where enrollment.StudentId == student.Id && enrollment.Status == EnrollmentStatus.Active
+            orderby enrollment.EnrolledAt descending
+            select new { grp.Id, grp.Name }
+        ).FirstOrDefaultAsync(cancellationToken);
+
+        await audit.WriteAsync(tenantId, userId, AuditActorType.User, "student.invite.reissued", "Student", student.Id,
+            null, new { student.StudentCode }, null, null, cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+
+        return ToResponse(
+            student,
+            TeacherScope.CanReadParents(tenantContext),
+            activeGroup?.Id,
+            activeGroup?.Name,
+            BuildActivationUrl(student.StudentCode, rawToken));
     }
 
     public async Task ArchiveAsync(Guid id, CancellationToken cancellationToken)
@@ -497,7 +567,7 @@ public sealed partial class StudentService(
             canReadParents ? student.GuardianPhone : null,
             canReadParents ? student.GuardianEmail : null,
             student.DateOfBirth, student.Status.ToString(), student.EnrolledAt, student.UpdatedAt,
-            groupId, groupName, activationUrl, student.UserId is not null, student.Phone, student.QrPayload);
+            groupId, groupName, activationUrl, student.UserId is not null, student.Phone, student.QrPayload, student.AgreedFee);
 
     [GeneratedRegex(@"^\+?[0-9()\-\s]{5,40}$", RegexOptions.CultureInvariant)]
     private static partial Regex PhonePattern();

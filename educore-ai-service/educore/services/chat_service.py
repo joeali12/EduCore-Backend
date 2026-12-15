@@ -475,11 +475,16 @@ class ChatService:
 
         return await self.chat_repo.get_by_id(session_id)
 
-    async def require_session_owner(self, session_id: uuid.UUID, actor_id: uuid.UUID):
+    async def require_session_owner(
+        self,
+        session_id: uuid.UUID,
+        actor_id: uuid.UUID,
+        actor_role: str = "student",
+    ):
         chat = await self.chat_repo.get_by_id(session_id)
         if chat is None:
             raise PermissionError("Chat session not found")
-        if chat.user_id != actor_id:
+        if chat.user_id != actor_id and actor_role != "service":
             raise PermissionError("Cannot access another user's session")
         return chat
 
@@ -518,11 +523,12 @@ class ChatService:
         self,
         session_id: uuid.UUID,
         actor_id: uuid.UUID | None = None,
+        actor_role: str = "student",
     ) -> list[dict]:
         """Get all messages in a chat session."""
 
         if actor_id is not None:
-            await self.require_session_owner(session_id, actor_id)
+            await self.require_session_owner(session_id, actor_id, actor_role)
         messages = await self.message_repo.list_by_session(session_id)
 
         return [

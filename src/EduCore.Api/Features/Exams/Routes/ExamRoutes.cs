@@ -39,6 +39,24 @@ public static class ExamRoutes
             })
             .RequirePermission(PermissionNames.ExamsWrite);
 
+        group.MapPut("/{id:guid}", async (
+                Guid id,
+                UpdateExamRequest request,
+                ExamController controller,
+                CancellationToken cancellationToken) =>
+                Results.Ok(await controller.Exams.UpdateAsync(id, request, cancellationToken)))
+            .RequirePermission(PermissionNames.ExamsWrite);
+
+        group.MapDelete("/{id:guid}", async (
+                Guid id,
+                ExamController controller,
+                CancellationToken cancellationToken) =>
+            {
+                await controller.Exams.DeleteAsync(id, cancellationToken);
+                return Results.NoContent();
+            })
+            .RequirePermission(PermissionNames.ExamsWrite);
+
         group.MapPost("/{id:guid}/approve", async (
                 Guid id,
                 ExamController controller,
@@ -53,6 +71,28 @@ public static class ExamRoutes
                 CancellationToken cancellationToken) =>
                 Results.Ok(await controller.Exams.GradeAsync(id, request, cancellationToken)))
             .RequirePermission(PermissionNames.ExamsGrade);
+
+        group.MapGet("/{id:guid}/marks", async (
+                Guid id,
+                ExamController controller,
+                CancellationToken cancellationToken) =>
+                Results.Ok(await controller.Exams.ListMarksAsync(id, cancellationToken)))
+            .RequirePermission(PermissionNames.ExamsRead);
+
+        group.MapPost("/{id:guid}/submit", async (
+                Guid id,
+                SubmitExamRequest request,
+                ExamController controller,
+                CancellationToken cancellationToken) =>
+                Results.Ok(await controller.Exams.SubmitAsync(id, request, cancellationToken)))
+            .RequirePermission(PermissionNames.ExamsRead);
+
+        group.MapGet("/{id:guid}/submissions", async (
+                Guid id,
+                ExamController controller,
+                CancellationToken cancellationToken) =>
+                Results.Ok(await controller.Exams.ListSubmissionsAsync(id, cancellationToken)))
+            .RequirePermission(PermissionNames.ExamsRead);
 
         group.MapPost("/{id:guid}/print-assignments", async (
                 Guid id,

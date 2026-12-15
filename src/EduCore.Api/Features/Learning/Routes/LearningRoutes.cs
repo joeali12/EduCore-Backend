@@ -29,6 +29,13 @@ public static class LearningRoutes
                 Results.Ok(await controller.Ai.GetJobAsync(id, cancellationToken)))
             .RequirePermission(PermissionNames.AiGenerate);
 
+        ai.MapGet("/status", async (
+                LearningController controller,
+                CancellationToken cancellationToken) =>
+                Results.Ok(await controller.Ai.GetStatusAsync(cancellationToken)))
+            .RequirePermission(PermissionNames.AiGenerate)
+            .WithSummary("Report whether the configured AI service is reachable.");
+
         ai.MapPost("/ask", async (
                 AskAiRequest request,
                 LearningController controller,
@@ -36,6 +43,30 @@ public static class LearningRoutes
                 Results.Ok(await controller.Ai.AskAsync(request, cancellationToken)))
             .RequirePermission(PermissionNames.AiGenerate)
             .WithSummary("Answer a teacher/student question from selected course material.");
+
+        ai.MapPost("/ask/stream", async (
+                AskAiRequest request,
+                HttpContext http,
+                LearningController controller,
+                CancellationToken cancellationToken) =>
+            {
+                http.Response.StatusCode = StatusCodes.Status200OK;
+                http.Response.ContentType = "text/event-stream; charset=utf-8";
+                http.Response.Headers.CacheControl = "no-cache";
+                http.Response.Headers["X-Accel-Buffering"] = "no";
+
+                await foreach (var chunk in controller.Ai.AskStreamAsync(request, cancellationToken))
+                {
+                    var line = $"data: {System.Text.Json.JsonSerializer.Serialize(new { token = chunk })}\n\n";
+                    await http.Response.WriteAsync(line, cancellationToken);
+                    await http.Response.Body.FlushAsync(cancellationToken);
+                }
+
+                await http.Response.WriteAsync("data: {\"done\":true,\"model\":\"Volt IQ\"}\n\n", cancellationToken);
+                await http.Response.Body.FlushAsync(cancellationToken);
+            })
+            .RequirePermission(PermissionNames.AiGenerate)
+            .WithSummary("Stream a real-time SSE response from Volt IQ.");
 
         ai.MapPost("/exams", async (
                 CreateAiExamRequest request,
@@ -47,6 +78,14 @@ public static class LearningRoutes
             })
             .RequirePermission(PermissionNames.AiGenerate)
             .WithSummary("Queue an AI draft exam. Output remains a draft until a teacher approves it.");
+
+        ai.MapPost("/exams/draft", async (
+                CreateAiExamRequest request,
+                LearningController controller,
+                CancellationToken cancellationToken) =>
+                Results.Ok(await controller.Ai.DraftExamAsync(request, cancellationToken)))
+            .RequirePermission(PermissionNames.AiGenerate)
+            .WithSummary("Generate a structured AI exam draft synchronously with optional difficulty mix.");
 
         ai.MapPost("/jobs/{id:guid}/review", async (
                 Guid id,
@@ -100,7 +139,7 @@ public static class LearningRoutes
                 await controller.Files.AttachExtractedTextAsync(id, request.Text, cancellationToken);
                 return Results.NoContent();
             })
-            .RequireAnyPermission(PermissionNames.FilesUpload, PermissionNames.ContentWrite)
+            .RequirePermission(PermissionNames.ContentWrite)
             .WithSummary("Store extracted course text for AI. The raw extraction is never returned to clients.");
 
         files.MapGet("/{id:guid}/download", async (

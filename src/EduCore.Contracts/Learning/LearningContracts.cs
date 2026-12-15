@@ -12,7 +12,27 @@ public sealed record CreateAiExamRequest(
     int QuestionCount,
     decimal TotalMarks,
     string? Instructions,
-    string? SourceMaterial = null);
+    string? SourceMaterial = null,
+    int? EasyCount = null,
+    int? MediumCount = null,
+    int? HardCount = null,
+    IReadOnlyList<string>? QuestionTypes = null,
+    bool AllowGeneralKnowledge = true);
+
+public sealed record DraftExamQuestionDto(
+    string Text,
+    decimal Marks,
+    string QuestionType,
+    string Difficulty,
+    IReadOnlyList<string> Options,
+    string? AnswerKey);
+
+public sealed record DraftAiExamResponse(
+    string Title,
+    string? Instructions,
+    bool GroundedInNotes,
+    string Model,
+    IReadOnlyList<DraftExamQuestionDto> Questions);
 
 public sealed record AiJobResponse(
     Guid Id,
@@ -37,9 +57,12 @@ public sealed record AskAiRequest(
     string Question,
     string? SourceMaterial = null,
     string? Subject = null,
-    IReadOnlyList<AskAiTurn>? History = null);
+    IReadOnlyList<AskAiTurn>? History = null,
+    Guid? GroupId = null);
 
 public sealed record AskAiResponse(string Answer, string Model);
+
+public sealed record AiStatusResponse(bool Available, string Provider, string? Model, string? Message = null);
 
 public sealed record CreateFileUploadRequest(string FileName, string ContentType, long SizeBytes, Guid? GroupId, bool IsVideo);
 

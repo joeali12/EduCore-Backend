@@ -7,6 +7,7 @@ import { WorkspacePage } from "./pages/WorkspacePage";
 import { LandingPage } from "./pages/LandingPage";
 import { SignupPage } from "./pages/SignupPage";
 import { ActivateAccountPage } from "./pages/ActivateAccountPage";
+import { AcceptInvitePage } from "./pages/AcceptInvitePage";
 import { EduCoreLogoMark } from "./components/EduCoreLogo";
 
 function ProtectedWorkspace() {
@@ -43,14 +44,16 @@ export function App() {
   if (loading) return <div className="cinematic-intro" role="status" aria-label="جاري استعادة الجلسة"><EduCoreLogoMark className="intro-logo" /><span className="intro-caption">بنجهّز مساحتك التعليمية</span></div>;
   return <>
     <CinematicIntro />
-    <div key={location.pathname} className="route-transition">
+    <div key={location.pathname.startsWith("/app") ? "app" : location.pathname} className="route-transition">
       <Routes>
       <Route path="/" element={user ? <Navigate to="/app/home" replace /> : <LandingPage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/signup" element={<SignupPage />} />
       <Route path="/activate" element={user ? <Navigate to="/app/home" replace /> : <ActivateAccountPage />} />
+      <Route path="/accept-invite" element={<AcceptInvitePage />} />
       <Route path="/app" element={<ProtectedWorkspace />}>
         <Route index element={<Navigate to="home" replace />} />
+        <Route path="groups/:groupId" element={<WorkspacePage />} />
         <Route path=":page" element={<WorkspacePage />} />
       </Route>
       <Route path="*" element={<Navigate to={user ? "/app/home" : "/login"} replace />} />

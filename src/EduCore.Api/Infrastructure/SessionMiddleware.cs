@@ -86,9 +86,14 @@ public sealed class SessionMiddleware(RequestDelegate next)
         await db.Database.OpenConnectionAsync(context.RequestAborted);
         try
         {
-            session = await TryApplyActAsAsync(context, session, actAs, context.RequestAborted);
-            context.Items[ApiSecurity.SessionItemKey] = session;
             await SetDatabaseContextAsync(db, tenantContext, context.RequestAborted);
+            var updatedSession = await TryApplyActAsAsync(context, session, actAs, context.RequestAborted);
+            if (!ReferenceEquals(updatedSession, session))
+            {
+                session = updatedSession;
+                context.Items[ApiSecurity.SessionItemKey] = session;
+                await SetDatabaseContextAsync(db, tenantContext, context.RequestAborted);
+            }
             await next(context);
         }
         finally

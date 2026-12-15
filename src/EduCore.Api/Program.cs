@@ -38,7 +38,7 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.DictionaryKeyPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;
 });
 
-var allowedOrigins = BuildAllowedOrigins(builder.Configuration);
+var allowedOrigins = BuildAllowedOrigins(builder.Configuration, builder.Environment);
 if (allowedOrigins.Length > 0)
 {
     builder.Services.AddCors(options =>
@@ -268,9 +268,26 @@ app.Run();
 static string ClientKey(HttpContext context) =>
     context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
-static string[] BuildAllowedOrigins(IConfiguration configuration)
+static string[] BuildAllowedOrigins(IConfiguration configuration, IHostEnvironment environment)
 {
     var configured = configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+    if (!environment.IsDevelopment())
+    {
+        if (configured.Length > 0)
+        {
+            return configured.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        }
+
+        var prodPublicWeb = configuration[$"{AuthOptions.SectionName}:PublicWebBaseUrl"];
+        if (Uri.TryCreate(prodPublicWeb, UriKind.Absolute, out var prodUri) &&
+            prodUri.Scheme == Uri.UriSchemeHttps)
+        {
+            return [prodUri.GetLeftPart(UriPartial.Authority)];
+        }
+
+        return [];
+    }
+
     string[] desktop =
     [
         "https://tauri.localhost",

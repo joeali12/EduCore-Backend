@@ -59,6 +59,7 @@ public static class PermissionCatalog
             PermissionNames.AlertsRead,
             PermissionNames.AiGenerate,
             PermissionNames.StudentsRosterRead,
+            PermissionNames.StudentsWrite,
             PermissionNames.GroupsRead
         ],
         MembershipRole.Teacher =>

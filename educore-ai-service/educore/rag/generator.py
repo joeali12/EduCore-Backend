@@ -134,16 +134,17 @@ class OpenRouterGenerator:
                     "stream": False,
                 }
                 if settings.active_provider == "ollama":
+                    effective_penalty = repeat_penalty if repeat_penalty is not None else 1.08
+                    if not 0.0 < effective_penalty <= 2.0:
+                        raise ValueError("repeat_penalty must be greater than 0 and at most 2")
                     options: dict[str, int | float] = {
                         "num_ctx": min(
                             32768,
-                            max(settings.OLLAMA_NUM_CTX, int(num_ctx or 0)),
+                            max(1024, int(num_ctx)) if num_ctx is not None else settings.OLLAMA_NUM_CTX,
                         ),
+                        "top_p": 0.9,
+                        "repeat_penalty": effective_penalty,
                     }
-                    if repeat_penalty is not None:
-                        if not 0.0 < repeat_penalty <= 2.0:
-                            raise ValueError("repeat_penalty must be greater than 0 and at most 2")
-                        options["repeat_penalty"] = repeat_penalty
                     request["extra_body"] = {
                         "options": options,
                         "keep_alive": settings.OLLAMA_KEEP_ALIVE,
@@ -246,6 +247,7 @@ class OpenRouterGenerator:
         max_tokens: int | None = None,
         temperature: float | None = None,
         reasoning_effort: str | None = None,
+        num_ctx: int | None = None,
         repeat_penalty: float | None = None,
     ) -> AsyncGenerator[str, None]:
         self._validate_messages(messages)
@@ -263,13 +265,17 @@ class OpenRouterGenerator:
                     "stream": True,
                 }
                 if settings.active_provider == "ollama":
+                    effective_penalty = repeat_penalty if repeat_penalty is not None else 1.08
+                    if not 0.0 < effective_penalty <= 2.0:
+                        raise ValueError("repeat_penalty must be greater than 0 and at most 2")
                     options: dict[str, int | float] = {
-                        "num_ctx": settings.OLLAMA_NUM_CTX
+                        "num_ctx": min(
+                            32768,
+                            max(1024, int(num_ctx)) if num_ctx is not None else settings.OLLAMA_NUM_CTX,
+                        ),
+                        "top_p": 0.9,
+                        "repeat_penalty": effective_penalty,
                     }
-                    if repeat_penalty is not None:
-                        if not 0.0 < repeat_penalty <= 2.0:
-                            raise ValueError("repeat_penalty must be greater than 0 and at most 2")
-                        options["repeat_penalty"] = repeat_penalty
                     request["extra_body"] = {
                         "options": options,
                         "keep_alive": settings.OLLAMA_KEEP_ALIVE,

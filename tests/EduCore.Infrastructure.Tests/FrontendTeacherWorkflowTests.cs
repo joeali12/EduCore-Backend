@@ -211,17 +211,32 @@ public sealed class FrontendTeacherWorkflowTests(PostgresFixture postgres) : IAs
             new CreateClassSessionRequest("Lesson 1", now, now.AddHours(1), null), CancellationToken.None);
         await attendance.UpsertAsync(new UpsertAttendanceRequest(session.Id,
             [new AttendanceEntry(student.Id, "Present", null)]), CancellationToken.None);
+        var summary = await groups.GetAttendanceSummaryAsync(group.Id, CancellationToken.None);
+        Assert.Equal(1, summary.TotalSessions);
+        Assert.Equal(1, summary.PresentTotal);
+        Assert.Equal("Present", Assert.Single(summary.Students).LastStatus);
 
         var exam = await exams.CreateAsync(new CreateExamRequest(group.Id, "Synthetic Exam", "Answer all",
             [new ExamQuestionRequest("What is 2+2?", 5, "4")]), CancellationToken.None);
-        await exams.ApproveAsync(exam.Id, CancellationToken.None);
+        var updatedExam = await exams.UpdateAsync(exam.Id, new UpdateExamRequest(
+            "Updated Synthetic Exam",
+            "Updated instructions",
+            [
+                new ExamQuestionRequest("What is 2+2?", 5, "4", "mcq", "easy", ["3", "4", "5", "6"]),
+                new ExamQuestionRequest("Explain why?", 10, "Because arithmetic", "essay", "medium", [])
+            ],
+            Publish: true), CancellationToken.None);
+        Assert.Equal("Updated Synthetic Exam", updatedExam.Title);
+        Assert.Equal(15m, updatedExam.TotalMarks);
+        Assert.Equal("Approved", updatedExam.Status);
+        Assert.Equal(2, updatedExam.Questions.Count);
         await exams.GradeAsync(exam.Id, new GradeExamRequest([new GradeEntry(student.Id, 5, null)]),
             CancellationToken.None);
         var print = await exams.CreatePrintAssignmentsAsync(exam.Id, CancellationToken.None);
         Assert.Single(print.Assignments);
         var resolved = await exams.ResolvePrintAsync(print.Assignments[0].QrToken, CancellationToken.None);
         Assert.Equal(student.FullName, resolved.StudentName);
-        Assert.Equal("Synthetic Exam", resolved.ExamTitle);
+        Assert.Equal("Updated Synthetic Exam", resolved.ExamTitle);
 
         var invoice = await finance.CreateInvoiceAsync(new CreateInvoiceRequest(
             student.Id, group.Id, DateOnly.FromDateTime(now.UtcDateTime),

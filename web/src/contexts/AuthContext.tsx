@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import type { Role, User } from "../types";
 import { roleLabels } from "../data/navigation";
 import { ApiError, authService } from "../services";
+import { setActAsTeacherId } from "../services/api-client";
 import type { Session } from "../services/api-types";
 import { tokenStore } from "../services/token-store";
 import { verifyManagedPreviewAccount } from "../services/preview-accounts";
@@ -18,6 +19,8 @@ type AuthContextValue = {
   }) => Promise<void>;
   loginApi: (email: string, password: string) => Promise<void>;
   activateStudentApi: (username: string, token: string, password: string) => Promise<void>;
+  enterTeacherWorkspace: (teacherUserId: string) => Promise<void>;
+  exitTeacherWorkspace: () => Promise<void>;
   logout: () => Promise<void>;
   loading: boolean;
   error: string | null;
@@ -63,6 +66,9 @@ export function makeUser(session: Session, extras?: Partial<User>): User {
     permissions: session.permissions,
     tenantId: session.activeTenantId,
     tenantName: session.activeTenantName,
+    realUserId: session.realUserId ?? null,
+    actingAsUserId: session.actingAsUserId ?? null,
+    actingAsFullName: session.actingAsFullName ?? null,
     ...extras,
   };
 }
@@ -91,6 +97,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    const onExpired = () => {
+      setUser(null);
+      setError("انتهت جلستك، من فضلك سجّل الدخول مرة أخرى.");
+    };
+    window.addEventListener("educore:auth-expired", onExpired);
+    return () => window.removeEventListener("educore:auth-expired", onExpired);
   }, []);
 
   const value = useMemo<AuthContextValue>(() => ({
@@ -157,11 +172,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     activateStudentApi: async (username, token, password) => {
       setError(null);
+      setActAsTeacherId(null);
       const result = await authService.activateStudent({ username, token, password });
       setUser(makeUser(result.session));
     },
+    enterTeacherWorkspace: async (teacherUserId) => {
+      setError(null);
+      setActAsTeacherId(teacherUserId);
+      try {
+        const session = await authService.session();
+        setUser(makeUser(session));
+      } catch (cause) {
+        setActAsTeacherId(null);
+        throw cause;
+      }
+    },
+    exitTeacherWorkspace: async () => {
+      setError(null);
+      setActAsTeacherId(null);
+      const session = await authService.session();
+      setUser(makeUser(session));
+    },
     logout: async () => {
       setError(null);
+      setActAsTeacherId(null);
       try { await authService.logout(); }
       finally { setUser(null); }
     },

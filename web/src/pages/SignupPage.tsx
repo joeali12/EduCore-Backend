@@ -38,7 +38,7 @@ const accountTypes: Record<Role, { id: string; title: string; description: strin
 
 const featureChoices: Record<Role, { id: string; title: string; description: string; icon: string }[]> = {
   student: [
-    { id: "study_ai", title: "مساعد المذاكرة", description: "شرح ومراجعة للمقررات", icon: "auto_awesome" },
+    { id: "study_ai", title: "مساعد المذاكرة (Volt IQ)", description: "شرح ومراجعة للمقررات", icon: "auto_awesome" },
     { id: "course_content", title: "المذكرات والفيديوهات", description: "محتوى المواد في مكان واحد", icon: "menu_book" },
     { id: "exams", title: "الامتحانات", description: "حل ومتابعة الاختبارات", icon: "quiz" },
   ],
@@ -46,13 +46,13 @@ const featureChoices: Record<Role, { id: string; title: string; description: str
     { id: "groups", title: "المجموعات والطلاب", description: "تنظيم الفصول ومتابعة الطلاب", icon: "groups" },
     { id: "content", title: "رفع المحتوى", description: "مذكرات وملفات وفيديوهات", icon: "cloud_upload" },
     { id: "exams", title: "الامتحانات والنتائج", description: "إنشاء ومراجعة الامتحانات", icon: "quiz" },
-    { id: "ai", title: "أدوات EduCore AI", description: "مساعدة في إعداد المحتوى", icon: "auto_awesome" },
+    { id: "ai", title: "أدوات Volt IQ", description: "مساعدة ذكية في إعداد الامتحانات", icon: "auto_awesome" },
   ],
   solo: [
     { id: "groups", title: "المجموعات والطلاب", description: "تنظيم الفصول ومتابعة الطلاب", icon: "groups" },
     { id: "content", title: "رفع المحتوى", description: "مذكرات وملفات وفيديوهات", icon: "cloud_upload" },
     { id: "exams", title: "الامتحانات والنتائج", description: "إنشاء ومراجعة الامتحانات", icon: "quiz" },
-    { id: "ai", title: "أدوات EduCore AI", description: "مساعدة في إعداد المحتوى", icon: "auto_awesome" },
+    { id: "ai", title: "أدوات Volt IQ", description: "مساعدة ذكية في إعداد المحتوى", icon: "auto_awesome" },
   ],
   secretary: [
     { id: "collection", title: "التحصيل", description: "تسجيل ومراجعة المدفوعات", icon: "payments" },
@@ -64,7 +64,7 @@ const featureChoices: Record<Role, { id: string; title: string; description: str
     { id: "staff", title: "الفريق والصلاحيات", description: "إدارة العاملين والأدوار", icon: "badge" },
     { id: "groups", title: "المجموعات", description: "إدارة الفصول والمواعيد", icon: "groups" },
     { id: "collection", title: "التحصيل والتقارير", description: "متابعة الإيرادات والمدفوعات", icon: "payments" },
-    { id: "ai", title: "أدوات EduCore AI", description: "مساندة التدريس والتعلّم", icon: "auto_awesome" },
+    { id: "ai", title: "مساعد Volt IQ", description: "مساندة الإدارة والتدريس والتعلّم", icon: "auto_awesome" },
   ],
 };
 

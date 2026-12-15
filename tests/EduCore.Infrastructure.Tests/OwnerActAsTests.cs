@@ -1,8 +1,11 @@
 using System.Text.Json;
+using EduCore.Application.Abstractions.Providers;
 using EduCore.Application.Common;
 using EduCore.Contracts.Auth;
 using EduCore.Contracts.Common;
+using EduCore.Contracts.Learning;
 using EduCore.Domain.Common;
+using EduCore.Infrastructure.Options;
 using EduCore.Infrastructure.Persistence;
 using EduCore.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
@@ -90,6 +93,16 @@ public sealed class OwnerActAsTests(PostgresFixture postgres) : IAsyncLifetime
         var listed = await groups.ListAsync(null, 50, CancellationToken.None);
         Assert.Equal(groupA, Assert.Single(listed.Items).Id);
 
+        var ai = new AiService(db, context, audit, new OutboxWriter(db, postgres.Clock),
+            new BackgroundJobQueue(db, postgres.Clock), new EfUnitOfWork(db),
+            new AiQuotaService(db, new SubscriptionService(db, context, audit, postgres.Clock), context, postgres.Clock),
+            new StubAiProvider(), postgres.Clock);
+        var aiDenied = await Assert.ThrowsAsync<DomainException>(() =>
+            ai.AskAsync(new AskAiRequest("Hello", null, null, null), CancellationToken.None));
+        Assert.Equal("AI_CHAT_FORBIDDEN", aiDenied.Code);
+        var aiStatus = await ai.GetStatusAsync(CancellationToken.None);
+        Assert.Equal("Volt IQ", aiStatus.Model);
+
         // Pure teacher session (no owner RealUserId) cannot act as another teacher.
         context.Clear();
         context.SetUser(teacherA, false);
@@ -100,5 +113,15 @@ public sealed class OwnerActAsTests(PostgresFixture postgres) : IAsyncLifetime
         var denied = await Assert.ThrowsAsync<DomainException>(() =>
             actAs.ApplyAsync(teacherSession, teacherB, CancellationToken.None));
         Assert.Equal("OWNER_REQUIRED", denied.Code);
+    }
+
+    private sealed class StubAiProvider : IAiProvider
+    {
+        public string Name => "stub";
+        public bool IsConfigured => true;
+        public Task<AiExamResult> GenerateExamAsync(AiExamRequest request, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public Task<AiAskResult> AskAsync(AiAskRequest request, CancellationToken cancellationToken) =>
+            Task.FromResult(new AiAskResult("ok", "stub"));
     }
 }

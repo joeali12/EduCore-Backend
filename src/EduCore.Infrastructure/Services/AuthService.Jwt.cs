@@ -47,12 +47,16 @@ public sealed partial class AuthService
 
         var session = await db.Sessions.IgnoreQueryFilters()
             .SingleOrDefaultAsync(x => x.Id == stored.SessionId, cancellationToken);
-        if (session is null || session.RevokedAt is not null || session.ExpiresAt <= now || session.IdleExpiresAt <= now)
+        if (session is null || session.RevokedAt is not null || session.ExpiresAt <= now)
         {
             stored.RevokedAt = now;
             await db.SaveChangesAsync(cancellationToken);
             throw new DomainException("INVALID_REFRESH_TOKEN", "The refresh token session is no longer valid.");
         }
+
+        session.LastSeenAt = now;
+        var nextIdle = now.AddMinutes(Math.Max(5, _options.SessionIdleMinutes));
+        session.IdleExpiresAt = nextIdle > session.ExpiresAt ? session.ExpiresAt : nextIdle;
 
         if (!string.IsNullOrWhiteSpace(stored.AccessJti))
         {
@@ -146,6 +150,13 @@ public sealed partial class AuthService
             }
 
             var response = await BuildSessionResponseAsync(user, session, memberships, platformOperator is not null, cancellationToken);
+            if (now - session.LastSeenAt >= TimeSpan.FromSeconds(Math.Max(15, _options.SessionTouchSeconds)))
+            {
+                session.LastSeenAt = now;
+                var nextIdle = now.AddMinutes(Math.Max(5, _options.SessionIdleMinutes));
+                session.IdleExpiresAt = nextIdle > session.ExpiresAt ? session.ExpiresAt : nextIdle;
+                await db.SaveChangesAsync(cancellationToken);
+            }
             await transaction.CommitAsync(cancellationToken);
             return response;
         }

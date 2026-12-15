@@ -147,6 +147,10 @@ CREATE POLICY teacher_update_guard ON academic.students AS RESTRICTIVE
 DROP POLICY IF EXISTS teacher_delete_guard ON academic.students;
 CREATE POLICY teacher_delete_guard ON academic.students AS RESTRICTIVE
     FOR DELETE TO educore_app USING (NOT app_private.is_teacher());
+DROP POLICY IF EXISTS student_portal_lookup ON academic.students;
+CREATE POLICY student_portal_lookup ON academic.students
+    FOR SELECT TO educore_app
+    USING (app_private.flag('app.student_lookup'));
 
 ALTER TABLE academic.groups ENABLE ROW LEVEL SECURITY;
 ALTER TABLE academic.groups FORCE ROW LEVEL SECURITY;
@@ -396,6 +400,29 @@ CREATE POLICY teacher_scope ON exams.exam_marks AS RESTRICTIVE
         SELECT 1 FROM exams.exams e
         JOIN academic.groups g ON g.tenant_id = e.tenant_id AND g.id = e.group_id
         WHERE e.tenant_id = exams.exam_marks.tenant_id AND e.id = exams.exam_marks.exam_id
+          AND g.teacher_id = app_private.current_user_id()
+    ));
+
+ALTER TABLE exams.exam_submissions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE exams.exam_submissions FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation ON exams.exam_submissions;
+CREATE POLICY tenant_isolation ON exams.exam_submissions
+    FOR ALL TO educore_app
+    USING (tenant_id = app_private.current_tenant_id())
+    WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON exams.exam_submissions;
+CREATE POLICY teacher_scope ON exams.exam_submissions AS RESTRICTIVE
+    FOR ALL TO educore_app
+    USING (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM exams.exams e
+        JOIN academic.groups g ON g.tenant_id = e.tenant_id AND g.id = e.group_id
+        WHERE e.tenant_id = exams.exam_submissions.tenant_id AND e.id = exams.exam_submissions.exam_id
+          AND g.teacher_id = app_private.current_user_id()
+    ))
+    WITH CHECK (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM exams.exams e
+        JOIN academic.groups g ON g.tenant_id = e.tenant_id AND g.id = e.group_id
+        WHERE e.tenant_id = exams.exam_submissions.tenant_id AND e.id = exams.exam_submissions.exam_id
           AND g.teacher_id = app_private.current_user_id()
     ));
 

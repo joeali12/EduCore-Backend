@@ -106,6 +106,14 @@ public sealed class ForgotPasswordRequestValidator : AbstractValidator<ForgotPas
     }
 }
 
+public sealed class TransferStudentRequestValidator : AbstractValidator<TransferStudentRequest>
+{
+    public TransferStudentRequestValidator()
+    {
+        RuleFor(x => x.ToGroupId).NotEmpty();
+    }
+}
+
 public sealed class ResetPasswordRequestValidator : AbstractValidator<ResetPasswordRequest>
 {
     public ResetPasswordRequestValidator()

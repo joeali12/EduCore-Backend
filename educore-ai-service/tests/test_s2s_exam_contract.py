@@ -59,3 +59,55 @@ def test_requires_source_material_no_ungrounded_exam():
     r = client.post("/api/ai/exams/generate", json={**BODY, "sourceMaterial": "  "},
                     headers={"X-Internal-API-Key": "k"})
     assert r.status_code == 422 and r.json()["error_code"] == "SOURCE_MATERIAL_REQUIRED"
+
+
+def test_structured_exam_supports_difficulty_mix_and_topic_generation(monkeypatch):
+    async def _fake_generate_structured(self, messages, **kwargs):
+        return json.dumps({
+            "title": "امتحان الأحياء",
+            "instructions": "أجب عن جميع الأسئلة",
+            "questions": [
+                {
+                    "text": "أين توجد صبغة الكلوروفيل؟",
+                    "questionType": "mcq",
+                    "difficulty": "easy",
+                    "options": ["البلاستيدات الخضراء", "الميتوكوندريا", "النواة", "الفجوة"],
+                    "answerKey": "البلاستيدات الخضراء",
+                },
+                {
+                    "text": "اشرح دور الضوء في البناء الضوئي.",
+                    "questionType": "essay",
+                    "difficulty": "hard",
+                    "options": [],
+                    "answerKey": "يوفر الطاقة اللازمة لتفاعل التمثيل الضوئي.",
+                },
+            ],
+        }, ensure_ascii=False)
+
+    monkeypatch.setattr(s2s.OpenRouterGenerator, "generate", _fake_generate_structured)
+    r = client.post(
+        "/api/ai/exams/generate",
+        json={
+            "subject": "الأحياء",
+            "topic": "البناء الضوئي",
+            "questionCount": 2,
+            "totalMarks": 10,
+            "easyCount": 1,
+            "mediumCount": 0,
+            "hardCount": 1,
+            "questionTypes": ["mcq", "essay"],
+            "allowGeneralKnowledge": True,
+            "sourceMaterial": "",
+        },
+        headers={"X-Internal-API-Key": "k"},
+    )
+    assert r.status_code == 200
+    payload = json.loads(r.json()["json"])
+    assert payload["groundedInNotes"] is False
+    assert len(payload["questions"]) == 2
+    assert payload["questions"][0]["difficulty"] == "easy"
+    assert payload["questions"][0]["questionType"] == "mcq"
+    assert len(payload["questions"][0]["options"]) == 4
+    assert payload["questions"][1]["difficulty"] == "hard"
+    assert payload["questions"][1]["questionType"] == "essay"
+    assert sum(q["marks"] for q in payload["questions"]) == 10.0

@@ -63,8 +63,15 @@ internal static class TeacherScope
 
     public static IQueryable<EduCore.Domain.Exams.Exam> Exams(
         EduCoreDbContext db,
-        ITenantContextAccessor context) =>
-        db.Exams.Where(exam => Groups(db, context).Any(group => group.Id == exam.GroupId));
+        ITenantContextAccessor context)
+    {
+        var userId = context.UserId ?? Guid.Empty;
+        var isStudent = db.Memberships.Any(m => m.UserId == userId &&
+            m.Role == MembershipRole.Student && m.Status == MembershipStatus.Active);
+        return db.Exams.Where(exam =>
+            Groups(db, context).Any(group => group.Id == exam.GroupId) &&
+            (!isStudent || exam.Status == ExamStatus.Approved || exam.Status == ExamStatus.Published));
+    }
 
     public static async Task<bool> IsTeacherAsync(
         EduCoreDbContext db,

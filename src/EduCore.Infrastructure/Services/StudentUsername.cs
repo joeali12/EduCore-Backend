@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace EduCore.Infrastructure.Services;
@@ -92,7 +93,7 @@ internal static class StudentUsername
         Span<char> buffer = stackalloc char[length];
         for (var i = 0; i < length; i++)
         {
-            buffer[i] = alphabet[Random.Shared.Next(alphabet.Length)];
+            buffer[i] = alphabet[RandomNumberGenerator.GetInt32(alphabet.Length)];
         }
 
         return new string(buffer);

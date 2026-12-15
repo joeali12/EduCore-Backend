@@ -79,6 +79,10 @@ async def loopback_rate_limit(request: Request, call_next):
         return await call_next(request)
     host = request.client.host if request.client else "unknown"
     now = time()
+    if len(_rate_hits) > 1024:
+        stale = [k for k, v in _rate_hits.items() if not v or now - v[-1] >= 60]
+        for k in stale:
+            del _rate_hits[k]
     window = [stamp for stamp in _rate_hits[host] if now - stamp < 60]
     if len(window) >= 180:
         return JSONResponse(
@@ -117,6 +121,32 @@ async def on_startup():
 
     # Ensure storage directory exists
     settings.storage_path.mkdir(parents=True, exist_ok=True)
+
+    # Pre-warm Ollama model into VRAM when running as live server (skip during pytest)
+    import asyncio
+    import os
+    if settings.active_provider == "ollama" and not os.getenv("PYTEST_CURRENT_TEST"):
+        asyncio.create_task(_warmup_ollama())
+
+
+async def _warmup_ollama() -> None:
+    try:
+        import httpx
+        url = f"{settings.OLLAMA_BASE_URL.rstrip('/')}/api/generate"
+        async with httpx.AsyncClient(timeout=20.0, trust_env=False) as client:
+            await client.post(
+                url,
+                json={
+                    "model": settings.OLLAMA_CHAT_MODEL,
+                    "prompt": "أهلاً",
+                    "stream": False,
+                    "keep_alive": settings.OLLAMA_KEEP_ALIVE,
+                    "options": {"num_predict": 1, "num_ctx": 2048},
+                },
+            )
+        logger.info("  Volt IQ local engine warmed and pinned (%s)", settings.OLLAMA_KEEP_ALIVE)
+    except Exception as exc:
+        logger.warning("  Volt IQ warmup skipped: %s", exc)
 
 
 @app.on_event("shutdown")

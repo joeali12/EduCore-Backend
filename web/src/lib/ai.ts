@@ -1,10 +1,17 @@
 import { academicService, learningService } from "../services";
-import type { AiJob } from "../services/api-types";
 
 export type ParsedExam = {
   title: string;
   instructions: string;
-  questions: { text: string; marks?: number; answerKey?: string; options?: string[] }[];
+  groundedInNotes?: boolean;
+  questions: {
+    text: string;
+    marks?: number;
+    questionType?: string;
+    difficulty?: string;
+    options?: string[];
+    answerKey?: string | null;
+  }[];
 };
 
 export function parseJobOutput(raw: string | null | undefined): ParsedExam {
@@ -17,6 +24,7 @@ export function parseJobOutput(raw: string | null | undefined): ParsedExam {
   return {
     title: String(object.title || "مسودة AI"),
     instructions: typeof object.instructions === "string" ? object.instructions : "",
+    groundedInNotes: Boolean(object.groundedInNotes),
     questions,
   };
 }
@@ -34,41 +42,66 @@ export async function ensureGroup(subject = "عام") {
 }
 
 export async function generateFromSource(input: {
+  groupId?: string;
   subject: string;
   topic: string;
   sourceMaterial: string;
   questionCount?: number;
   totalMarks?: number;
   instructions?: string;
-}): Promise<{ job: AiJob; exam: ParsedExam }> {
+  easyCount?: number;
+  mediumCount?: number;
+  hardCount?: number;
+  questionTypes?: string[];
+}): Promise<{ model: string; exam: ParsedExam }> {
   const source = input.sourceMaterial.trim();
-  const group = await ensureGroup(input.subject);
-  const job = await learningService.createAiExam({
-    groupId: group.id,
-    subject: input.subject || group.subject || "عام",
+  const groupId = input.groupId || (await ensureGroup(input.subject)).id;
+  const draft = await learningService.draftAiExam({
+    groupId,
+    subject: input.subject || "عام",
     topic: input.topic,
-    questionCount: input.questionCount ?? 4,
+    questionCount: input.questionCount ?? 6,
     totalMarks: input.totalMarks ?? 20,
-    instructions: input.instructions || "exam",
-    sourceMaterial: source.slice(0, 90000),
+    instructions: input.instructions || undefined,
+    sourceMaterial: source ? source.slice(0, 90000) : undefined,
+    easyCount: input.easyCount,
+    mediumCount: input.mediumCount,
+    hardCount: input.hardCount,
+    questionTypes: input.questionTypes,
+    allowGeneralKnowledge: true,
   });
-  const done = await learningService.pollJob(job.id, 24, 2500);
-  if (done.status !== "Completed") throw new Error(done.error || `التوليد: ${done.status || "فشل"}`);
-  return { job: done, exam: parseJobOutput(done.outputJson) };
+  return {
+    model: draft.model,
+    exam: {
+      title: draft.title,
+      instructions: draft.instructions || "",
+      groundedInNotes: draft.groundedInNotes,
+      questions: draft.questions.map((q) => ({
+        text: q.text,
+        marks: q.marks,
+        questionType: q.questionType,
+        difficulty: q.difficulty,
+        options: q.options,
+        answerKey: q.answerKey,
+      })),
+    },
+  };
 }
 
 export async function askFromSource(input: {
   question: string;
   sourceMaterial?: string;
   subject?: string;
+  groupId?: string;
   history?: { role: "user" | "assistant"; content: string }[];
 }): Promise<string> {
   const result = await learningService.ask({
     question: input.question.trim(),
     subject: input.subject,
+    groupId: input.groupId,
     history: input.history,
   });
-  if (!result.answer?.trim()) throw new Error("الـ AI رجّع رد فاضي.");
+  if (!result.answer?.trim()) throw new Error("Volt IQ رجّع رد فاضي.");
   return result.answer.trim();
 }
 

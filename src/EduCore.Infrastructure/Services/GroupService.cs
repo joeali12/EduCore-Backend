@@ -142,7 +142,9 @@ public sealed class GroupService(
 
     public async Task<PagedResult<StudentResponse>> ListStudentsAsync(Guid groupId, string? cursor, int limit, CancellationToken cancellationToken)
     {
-        await TeacherScope.EnsureGroupAccessAsync(db, tenantContext, groupId, cancellationToken);
+        var group = await TeacherScope.Groups(db, tenantContext).AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == groupId, cancellationToken)
+            ?? throw new DomainException("GROUP_NOT_FOUND", "Group not found.");
         limit = Math.Clamp(limit, 1, 100);
         var page = PageCursor.Decode(cursor);
         var query = TeacherScope.Students(db, tenantContext).AsNoTracking()
@@ -168,7 +170,7 @@ public sealed class GroupService(
             canReadParents ? student.GuardianPhone : null,
             canReadParents ? student.GuardianEmail : null,
             student.DateOfBirth, student.Status.ToString(), student.EnrolledAt, student.UpdatedAt,
-            null, null, null, student.UserId is not null, student.Phone, student.QrPayload)).ToList(), next);
+            group.Id, group.Name, null, student.UserId is not null, student.Phone, student.QrPayload)).ToList(), next);
     }
 
     public async Task<ClassSessionResponse> CreateSessionAsync(Guid groupId, CreateClassSessionRequest request, CancellationToken cancellationToken)
@@ -238,7 +240,7 @@ public sealed class GroupService(
 
     public async Task EnrollAsync(Guid groupId, Guid studentId, CancellationToken cancellationToken)
     {
-        await TeacherScope.RequireOwnerAsync(db, tenantContext, cancellationToken);
+        await EnsureCanManageEnrollmentsAsync(cancellationToken);
         await using var transaction = await unitOfWork.BeginAsync(cancellationToken);
         try
         {
@@ -307,8 +309,127 @@ public sealed class GroupService(
         }
     }
 
+    public async Task<StudentResponse> TransferStudentAsync(
+        Guid studentId,
+        TransferStudentRequest request,
+        CancellationToken cancellationToken)
+    {
+        await EnsureCanManageEnrollmentsAsync(cancellationToken);
+        await using var transaction = await unitOfWork.BeginAsync(cancellationToken);
+        try
+        {
+            await db.AcquireAdvisoryXactLockAsync($"group-capacity:{request.ToGroupId:N}", cancellationToken);
+            var targetGroup = await TeacherScope.Groups(db, tenantContext)
+                .SingleOrDefaultAsync(x => x.Id == request.ToGroupId, cancellationToken)
+                ?? throw new DomainException("GROUP_NOT_FOUND", "Target group not found.");
+            if (targetGroup.Status != GroupStatus.Active)
+            {
+                throw new DomainException("GROUP_NOT_ACTIVE", "Students can only be transferred into an active group.");
+            }
+
+            var student = await db.Students.SingleOrDefaultAsync(x => x.Id == studentId, cancellationToken)
+                ?? throw new DomainException("STUDENT_NOT_FOUND", "Student not found.");
+            if (student.Status != StudentStatus.Active)
+            {
+                throw new DomainException("STUDENT_NOT_ACTIVE", "Only active students can be transferred.");
+            }
+
+            var targetEnrollment = await db.Enrollments.SingleOrDefaultAsync(
+                x => x.GroupId == request.ToGroupId && x.StudentId == studentId, cancellationToken);
+            if (targetEnrollment is { Status: EnrollmentStatus.Active })
+            {
+                throw new DomainException("ALREADY_ENROLLED", "The student is already enrolled in the target group.");
+            }
+
+            var activeCount = await db.Enrollments.CountAsync(
+                x => x.GroupId == request.ToGroupId && x.Status == EnrollmentStatus.Active, cancellationToken);
+            if (targetGroup.Capacity is { } capacity && activeCount >= capacity)
+            {
+                throw new DomainException("GROUP_CAPACITY_REACHED", "The target group has reached its capacity.");
+            }
+
+            var existingActive = request.FromGroupId is { } fromGroupId
+                ? await db.Enrollments.Where(x => x.StudentId == studentId && x.GroupId == fromGroupId && x.Status == EnrollmentStatus.Active).ToListAsync(cancellationToken)
+                : await db.Enrollments.Where(x => x.StudentId == studentId && x.GroupId != request.ToGroupId && x.Status == EnrollmentStatus.Active).ToListAsync(cancellationToken);
+
+            foreach (var old in existingActive)
+            {
+                old.Status = EnrollmentStatus.Withdrawn;
+            }
+
+            if (targetEnrollment is null)
+            {
+                targetEnrollment = new Enrollment
+                {
+                    TenantId = targetGroup.TenantId,
+                    GroupId = request.ToGroupId,
+                    StudentId = studentId,
+                    EnrolledAt = DateOnly.FromDateTime(DateTime.UtcNow),
+                    Status = EnrollmentStatus.Active
+                };
+                db.Enrollments.Add(targetEnrollment);
+            }
+            else
+            {
+                targetEnrollment.Status = EnrollmentStatus.Active;
+                targetEnrollment.EnrolledAt = DateOnly.FromDateTime(DateTime.UtcNow);
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
+            await audit.WriteAsync(targetGroup.TenantId, tenantContext.UserId, AuditActorType.User,
+                "enrollment.transferred", "Student", studentId,
+                new { FromGroupId = request.FromGroupId ?? existingActive.FirstOrDefault()?.GroupId },
+                new { ToGroupId = request.ToGroupId }, null, null, cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            var canReadParents = TeacherScope.CanReadParents(tenantContext);
+            return new StudentResponse(
+                student.Id, student.StudentCode, student.FullName,
+                canReadParents ? student.GuardianName : null,
+                canReadParents ? student.GuardianPhone : null,
+                canReadParents ? student.GuardianEmail : null,
+                student.DateOfBirth, student.Status.ToString(), student.EnrolledAt, student.UpdatedAt,
+                targetGroup.Id, targetGroup.Name, null, student.UserId is not null, student.Phone, student.QrPayload);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
+        }
+    }
+
+    public async Task UnenrollAsync(Guid groupId, Guid studentId, CancellationToken cancellationToken)
+    {
+        await EnsureCanManageEnrollmentsAsync(cancellationToken);
+        var enrollment = await db.Enrollments.SingleOrDefaultAsync(
+            x => x.GroupId == groupId && x.StudentId == studentId && x.Status == EnrollmentStatus.Active,
+            cancellationToken)
+            ?? throw new DomainException("ENROLLMENT_NOT_FOUND", "Active enrollment not found.");
+
+        enrollment.Status = EnrollmentStatus.Withdrawn;
+        await audit.WriteAsync(enrollment.TenantId, tenantContext.UserId, AuditActorType.User,
+            "enrollment.withdrawn", "Enrollment", enrollment.Id, null, new { groupId, studentId }, null, null, cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task EnsureCanManageEnrollmentsAsync(CancellationToken cancellationToken)
+    {
+        var isOwner = await TeacherScope.HasRoleAsync(db, tenantContext, MembershipRole.Owner, cancellationToken);
+        var isSecretary = await TeacherScope.HasRoleAsync(db, tenantContext, MembershipRole.Secretary, cancellationToken);
+        if (!isOwner && !isSecretary)
+        {
+            throw new DomainException("OWNER_REQUIRED", "Only an active tenant owner or secretary can manage group enrollments.");
+        }
+    }
+
     public async Task<GroupAnalysisResponse> GetAnalysisAsync(Guid groupId, CancellationToken cancellationToken)
     {
+        if (await TeacherScope.HasRoleAsync(db, tenantContext, MembershipRole.Student, cancellationToken))
+        {
+            throw new DomainException("FORBIDDEN", "Group analysis is available to staff only.");
+        }
+
         var group = await TeacherScope.Groups(db, tenantContext).AsNoTracking()
             .SingleOrDefaultAsync(x => x.Id == groupId, cancellationToken)
             ?? throw new DomainException("GROUP_NOT_FOUND", "Group not found.");
@@ -332,6 +453,53 @@ public sealed class GroupService(
         return new GroupAnalysisResponse(
             group.Id, group.Name, group.Subject, students, exams, assignments, announcements,
             Math.Max(0, (assignments * students) - submitted), outstanding, group.MonthlyFee);
+    }
+
+    public async Task<GroupAttendanceSummaryResponse> GetAttendanceSummaryAsync(Guid groupId, CancellationToken cancellationToken)
+    {
+        var group = await TeacherScope.Groups(db, tenantContext).AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == groupId, cancellationToken)
+            ?? throw new DomainException("GROUP_NOT_FOUND", "Group not found.");
+
+        var sessionIds = await db.ClassSessions.AsNoTracking()
+            .Where(x => x.GroupId == group.Id)
+            .OrderByDescending(x => x.StartsAt)
+            .Select(x => new { x.Id, x.StartsAt })
+            .ToListAsync(cancellationToken);
+
+        var idSet = sessionIds.Select(x => x.Id).ToList();
+        var records = idSet.Count == 0
+            ? []
+            : await db.AttendanceRecords.AsNoTracking()
+                .Where(x => idSet.Contains(x.ClassSessionId))
+                .Select(x => new { x.StudentId, x.ClassSessionId, x.Status, x.RecordedAt })
+                .ToListAsync(cancellationToken);
+
+        var sessionOrder = sessionIds.Select((s, idx) => new { s.Id, idx }).ToDictionary(x => x.Id, x => x.idx);
+        var perStudent = records
+            .GroupBy(x => x.StudentId)
+            .Select(g =>
+            {
+                var latest = g.OrderBy(r => sessionOrder.GetValueOrDefault(r.ClassSessionId, int.MaxValue))
+                    .ThenByDescending(r => r.RecordedAt)
+                    .FirstOrDefault();
+                return new StudentAttendanceSummaryItem(
+                    g.Key,
+                    g.Count(r => r.Status == AttendanceStatus.Present),
+                    g.Count(r => r.Status == AttendanceStatus.Absent),
+                    g.Count(r => r.Status == AttendanceStatus.Late),
+                    g.Count(r => r.Status == AttendanceStatus.Excused),
+                    latest?.Status.ToString());
+            })
+            .ToList();
+
+        return new GroupAttendanceSummaryResponse(
+            group.Id,
+            sessionIds.Count,
+            perStudent.Sum(x => x.PresentCount),
+            perStudent.Sum(x => x.AbsentCount),
+            perStudent.Sum(x => x.LateCount),
+            perStudent);
     }
 
     private async Task<Dictionary<Guid, int>> ActiveEnrollmentCountsAsync(IReadOnlyCollection<Guid> groupIds, CancellationToken cancellationToken)

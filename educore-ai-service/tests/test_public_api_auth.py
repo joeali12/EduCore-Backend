@@ -100,3 +100,27 @@ def test_error_body_does_not_include_key_material(monkeypatch):
     body = response.text.lower()
     assert "secret-value" not in body
     assert "internal_api_key" not in body
+
+
+def test_require_session_owner_allows_service_and_owner_blocks_mismatch():
+    import asyncio
+    from types import SimpleNamespace
+    import pytest
+    from educore.services.chat_service import ChatService
+
+    owner_id = uuid.uuid4()
+    other_id = uuid.uuid4()
+    session_id = uuid.uuid4()
+    fake_chat = SimpleNamespace(id=session_id, user_id=owner_id)
+
+    class _FakeRepo:
+        async def get_by_id(self, sid):
+            return fake_chat if sid == session_id else None
+
+    svc = ChatService.__new__(ChatService)
+    svc.chat_repo = _FakeRepo()
+
+    assert asyncio.run(svc.require_session_owner(session_id, owner_id, "student")) is fake_chat
+    assert asyncio.run(svc.require_session_owner(session_id, other_id, "service")) is fake_chat
+    with pytest.raises(PermissionError):
+        asyncio.run(svc.require_session_owner(session_id, other_id, "student"))

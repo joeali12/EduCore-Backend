@@ -127,8 +127,9 @@ public sealed class FileService(
     {
         var file = await db.FileObjects.SingleOrDefaultAsync(x => x.Id == fileId, cancellationToken)
             ?? throw new DomainException("FILE_NOT_FOUND", "File not found.");
-        await EnsureTeacherFileScopeAsync(file, cancellationToken);
-        EnsureFileActorAllowed(file, requireCreator: true);
+        await EnsureFileScopeAsync(file, cancellationToken);
+        var isStudent = await TeacherScope.HasRoleAsync(db, tenantContext, MembershipRole.Student, cancellationToken);
+        EnsureFileActorAllowed(file, requireCreator: true, allowFilesReadOnMutate: !isStudent);
         if (file.Status == FileStatus.Uploaded)
         {
             return ToResponse(file);
@@ -181,8 +182,8 @@ public sealed class FileService(
     {
         var file = await db.FileObjects.SingleOrDefaultAsync(x => x.Id == fileId, cancellationToken)
             ?? throw new DomainException("FILE_NOT_FOUND", "File not found.");
-        await EnsureTeacherFileScopeAsync(file, cancellationToken);
-        EnsureFileActorAllowed(file, requireCreator: true);
+        await EnsureFileScopeAsync(file, cancellationToken);
+        EnsureFileActorAllowed(file, requireCreator: true, allowFilesReadOnMutate: false);
         if (file.Status == FileStatus.Uploaded)
         {
             return ToResponse(file);
@@ -193,15 +194,23 @@ public sealed class FileService(
         }
 
         _ = contentType;
+        var maxBytes = options.Value.MaxUploadBytes;
         await using var buffer = new MemoryStream();
-        await content.CopyToAsync(buffer, cancellationToken);
+        var chunk = new byte[81920];
+        long totalRead = 0;
+        int bytesRead;
+        while ((bytesRead = await content.ReadAsync(chunk, cancellationToken)) > 0)
+        {
+            totalRead += bytesRead;
+            if (totalRead > maxBytes)
+            {
+                throw new DomainException("FILE_TOO_LARGE", $"The uploaded object exceeds the {maxBytes}-byte limit.");
+            }
+            buffer.Write(chunk, 0, bytesRead);
+        }
         if (buffer.Length <= 0)
         {
             throw new DomainException("FILE_EMPTY", "The uploaded object is empty.");
-        }
-        if (buffer.Length > options.Value.MaxUploadBytes)
-        {
-            throw new DomainException("FILE_TOO_LARGE", $"The uploaded object exceeds the {options.Value.MaxUploadBytes}-byte limit.");
         }
 
         buffer.Position = 0;
@@ -213,7 +222,8 @@ public sealed class FileService(
     {
         var file = await db.FileObjects.SingleOrDefaultAsync(x => x.Id == fileId, cancellationToken)
             ?? throw new DomainException("FILE_NOT_FOUND", "File not found.");
-        EnsureFileActorAllowed(file, requireCreator: true);
+        await EnsureFileScopeAsync(file, cancellationToken);
+        EnsureFileActorAllowed(file, requireCreator: true, allowFilesReadOnMutate: false);
         var clean = (text ?? "").Trim();
         if (clean.Length > 100_000)
         {
@@ -229,7 +239,7 @@ public sealed class FileService(
     {
         var file = await db.FileObjects.AsNoTracking().SingleOrDefaultAsync(x => x.Id == fileId, cancellationToken)
             ?? throw new DomainException("FILE_NOT_FOUND", "File not found.");
-        await EnsureTeacherFileScopeAsync(file, cancellationToken);
+        await EnsureFileScopeAsync(file, cancellationToken);
         EnsureFileActorAllowed(file, requireCreator: false);
         if (file.Status != FileStatus.Uploaded)
         {
@@ -248,22 +258,36 @@ public sealed class FileService(
         {
             await TeacherScope.EnsureGroupAccessAsync(db, tenantContext, id, cancellationToken);
             query = query.Where(x => x.GroupId == id);
+            if (await TeacherScope.HasRoleAsync(db, tenantContext, MembershipRole.Student, cancellationToken))
+            {
+                var userId = TenantScope.RequireUser(tenantContext);
+                query = query.Where(x => x.CreatedByUserId == userId ||
+                    !db.Students.Any(s => s.UserId == x.CreatedByUserId && s.UserId != userId));
+            }
         }
         else if (await TeacherScope.IsTeacherAsync(db, tenantContext, cancellationToken))
         {
             query = query.Where(x => x.GroupId != null &&
                 TeacherScope.Groups(db, tenantContext).Any(group => group.Id == x.GroupId));
         }
+        else if (await TeacherScope.HasRoleAsync(db, tenantContext, MembershipRole.Student, cancellationToken))
+        {
+            var userId = TenantScope.RequireUser(tenantContext);
+            query = query.Where(x => x.CreatedByUserId == userId ||
+                (x.GroupId != null &&
+                 TeacherScope.Groups(db, tenantContext).Any(group => group.Id == x.GroupId) &&
+                 !db.Students.Any(s => s.UserId == x.CreatedByUserId && s.UserId != userId)));
+        }
 
         var files = await query.OrderByDescending(x => x.CreatedAt).Take(100).ToListAsync(cancellationToken);
         return files.Select(ToResponse).ToList();
     }
 
-    private void EnsureFileActorAllowed(FileObject file, bool requireCreator)
+    private void EnsureFileActorAllowed(FileObject file, bool requireCreator, bool allowFilesReadOnMutate = false)
     {
         var userId = TenantScope.RequireUser(tenantContext);
         // Model B: creator always; FilesRead covers tenant peers for download
-        // (and complete); UsersManage remains a privileged fallback for owners
+        // (and non-student complete); UsersManage remains a privileged fallback for owners
         // or custom grants that omit FilesRead.
         var canManageUsers = tenantContext.Permissions.Contains(PermissionNames.UsersManage);
         var canReadFiles = tenantContext.Permissions.Contains(PermissionNames.FilesRead);
@@ -274,7 +298,7 @@ public sealed class FileService(
 
         if (requireCreator)
         {
-            if (canManageUsers || canReadFiles)
+            if (canManageUsers || (allowFilesReadOnMutate && canReadFiles))
             {
                 return;
             }
@@ -292,12 +316,31 @@ public sealed class FileService(
             "Only the uploader or a principal with files.read may download this file.");
     }
 
-    private async Task EnsureTeacherFileScopeAsync(FileObject file, CancellationToken cancellationToken)
+    private async Task EnsureFileScopeAsync(FileObject file, CancellationToken cancellationToken)
     {
         if (await TeacherScope.IsTeacherAsync(db, tenantContext, cancellationToken))
         {
             if (file.GroupId is not { } groupId ||
                 !await TeacherScope.Groups(db, tenantContext).AnyAsync(group => group.Id == groupId, cancellationToken))
+            {
+                throw new DomainException("FILE_NOT_FOUND", "File not found.");
+            }
+            return;
+        }
+
+        if (await TeacherScope.HasRoleAsync(db, tenantContext, MembershipRole.Student, cancellationToken))
+        {
+            var userId = TenantScope.RequireUser(tenantContext);
+            if (file.CreatedByUserId == userId)
+            {
+                return;
+            }
+
+            var inStudentGroup = file.GroupId is { } groupId &&
+                await TeacherScope.Groups(db, tenantContext).AnyAsync(group => group.Id == groupId, cancellationToken);
+            var uploadedByPeerStudent = await db.Students.AsNoTracking()
+                .AnyAsync(s => s.UserId == file.CreatedByUserId && s.UserId != userId, cancellationToken);
+            if (!inStudentGroup || uploadedByPeerStudent)
             {
                 throw new DomainException("FILE_NOT_FOUND", "File not found.");
             }

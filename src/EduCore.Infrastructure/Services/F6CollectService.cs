@@ -93,25 +93,20 @@ public sealed class F6CollectService(
                 .OrderByDescending(x => x.CreatedAt)
                 .FirstOrDefaultAsync(cancellationToken);
 
-            if (openInvoice is null)
+            if (openInvoice is not null && (openInvoice.TotalAmount - openInvoice.PaidAmount) >= request.Amount)
+            {
+                invoiceId = openInvoice.Id;
+            }
+            else
             {
                 var created = await finance.CreateInvoiceAsync(new CreateInvoiceRequest(
                     student.Id,
                     groupId,
-                    monthStart,
+                    today,
                     monthEnd,
-                    [new InvoiceLineRequest($"Tuition {monthLabel}", 1, request.Amount)],
+                    [new InvoiceLineRequest($"تحصيل {monthLabel}", 1, request.Amount)],
                     request.Notes ?? $"F6 collect {monthLabel}"), cancellationToken);
                 invoiceId = created.Id;
-            }
-            else
-            {
-                invoiceId = openInvoice.Id;
-                var balance = openInvoice.TotalAmount - openInvoice.PaidAmount;
-                if (balance < request.Amount)
-                {
-                    throw new DomainException("INVALID_AMOUNT", "Collect amount exceeds the open invoice balance for this month.");
-                }
             }
         }
 

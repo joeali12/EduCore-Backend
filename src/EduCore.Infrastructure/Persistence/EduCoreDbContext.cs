@@ -50,6 +50,7 @@ public sealed class EduCoreDbContext(
     public DbSet<Exam> Exams => Set<Exam>();
     public DbSet<ExamQuestion> ExamQuestions => Set<ExamQuestion>();
     public DbSet<ExamMark> ExamMarks => Set<ExamMark>();
+    public DbSet<ExamSubmission> ExamSubmissions => Set<ExamSubmission>();
     public DbSet<ExamPrintAssignment> ExamPrintAssignments => Set<ExamPrintAssignment>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<InvoiceLine> InvoiceLines => Set<InvoiceLine>();
@@ -268,6 +269,7 @@ public sealed class EduCoreDbContext(
             e.Property(x => x.GuardianName).HasMaxLength(200);
             e.Property(x => x.GuardianPhone).HasMaxLength(40);
             e.Property(x => x.Phone).HasMaxLength(40);
+            e.Property(x => x.AgreedFee).HasPrecision(18, 2);
             e.Property(x => x.QrPayload).HasMaxLength(160);
             e.Property(x => x.GuardianEmail).HasMaxLength(320);
             e.Property(x => x.Gender).HasMaxLength(30);
@@ -446,6 +448,9 @@ public sealed class EduCoreDbContext(
             e.HasKey(x => x.Id);
             e.Property(x => x.Text).HasColumnType("text").IsRequired();
             e.Property(x => x.Marks).HasPrecision(18, 2);
+            e.Property(x => x.QuestionType).HasMaxLength(32).HasDefaultValue("short_answer").IsRequired();
+            e.Property(x => x.Difficulty).HasMaxLength(16).HasDefaultValue("medium").IsRequired();
+            e.Property(x => x.Options).HasColumnName("options_json").HasColumnType("jsonb");
             e.Property(x => x.AnswerKey).HasColumnType("text");
             e.HasIndex(x => new { x.TenantId, x.Id }).IsUnique();
             e.HasIndex(x => new { x.TenantId, x.ExamId, x.SortOrder }).IsUnique();
@@ -453,6 +458,27 @@ public sealed class EduCoreDbContext(
                 .HasForeignKey(x => new { x.TenantId, x.ExamId })
                 .HasPrincipalKey(x => new { x.TenantId, x.Id })
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<ExamSubmission>(e =>
+        {
+            e.ToTable("exam_submissions", "exams");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.AnswersJson).HasColumnType("jsonb").IsRequired();
+            e.Property(x => x.AutoScore).HasPrecision(18, 2);
+            e.Property(x => x.FinalScore).HasPrecision(18, 2);
+            e.Property(x => x.Status).HasMaxLength(32).IsRequired();
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.HasIndex(x => new { x.TenantId, x.ExamId, x.StudentId }).IsUnique();
+            e.HasIndex(x => new { x.TenantId, x.Id }).IsUnique();
+            e.HasOne<Exam>().WithMany()
+                .HasForeignKey(x => new { x.TenantId, x.ExamId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id })
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Student>().WithMany()
+                .HasForeignKey(x => new { x.TenantId, x.StudentId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id })
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<ExamMark>(e =>
@@ -981,6 +1007,7 @@ public sealed class EduCoreDbContext(
         b.Entity<Exam>().HasQueryFilter(e => e.TenantId == CurrentTenant);
         b.Entity<ExamQuestion>().HasQueryFilter(e => e.TenantId == CurrentTenant);
         b.Entity<ExamMark>().HasQueryFilter(e => e.TenantId == CurrentTenant);
+        b.Entity<ExamSubmission>().HasQueryFilter(e => e.TenantId == CurrentTenant);
         b.Entity<ExamPrintAssignment>().HasQueryFilter(e => e.TenantId == CurrentTenant);
         b.Entity<Invoice>().HasQueryFilter(e => e.TenantId == CurrentTenant);
         b.Entity<InvoiceLine>().HasQueryFilter(e => e.TenantId == CurrentTenant);

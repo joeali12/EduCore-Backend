@@ -112,8 +112,11 @@ services:
       Auth__AccessSecret: educore_demo1_access_secret_local_only_change_me
       Auth__RefreshSecret: educore_demo1_refresh_secret_local_only_change_me
       Auth__JwtEnabled: "true"
+      Auth__ExposeDevelopmentTokens: "true"
       Auth__AccessTokenMinutes: "120"
       Auth__RefreshTokenMinutes: "1440"
+      Auth__SessionIdleMinutes: "480"
+      Auth__SessionAbsoluteHours: "72"
       Auth__CookieSameSite: Lax
       # Local demo: clicking every portal account would 429 at 10 logins/IP/min.
       Auth__LoginPerIpPerMinute: "120"

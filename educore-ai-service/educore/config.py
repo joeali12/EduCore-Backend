@@ -53,12 +53,12 @@ class Settings(BaseSettings):
     AI_PROVIDER: str = ""
     LLM_PROVIDER: str = "ollama"
     OLLAMA_BASE_URL: str = "http://localhost:11434"
-    OLLAMA_CHAT_MODEL: str = "qwen3-vl:2b-instruct-q4_K_M"
-    OLLAMA_VISION_MODEL: str = "qwen3-vl:2b-instruct-q4_K_M"
+    OLLAMA_CHAT_MODEL: str = "gemma3:4b"
+    OLLAMA_VISION_MODEL: str = "gemma3:4b"
     OLLAMA_NUM_CTX: int = Field(default=4096, ge=1024, le=32768)
     OLLAMA_TIMEOUT_SECONDS: float = Field(default=180.0, gt=0, le=900)
-    # Keep the small shared model resident between student/teacher requests.
-    OLLAMA_KEEP_ALIVE: str = "30m"
+    # Keep the shared Volt IQ model hot in GPU VRAM between requests.
+    OLLAMA_KEEP_ALIVE: str = "60m"
 
     # Number of type-specific teacher-assessment repair calls after generation.
     ASSESSMENT_GENERATION_MAX_CORRECTION_ATTEMPTS: int = Field(default=1, ge=0, le=5)

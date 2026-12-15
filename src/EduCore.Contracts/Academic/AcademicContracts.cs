@@ -16,7 +16,8 @@ public sealed record StudentResponse(
     string? ActivationUrl = null,
     bool PortalActive = false,
     string? Phone = null,
-    string? QrPayload = null);
+    string? QrPayload = null,
+    decimal? AgreedFee = null);
 
 public sealed record CreateStudentRequest(
     string FullName,
@@ -28,7 +29,8 @@ public sealed record CreateStudentRequest(
     string? Gender,
     string? Notes,
     Guid? GroupId = null,
-    string? Phone = null);
+    string? Phone = null,
+    decimal? AgreedFee = null);
 
 public sealed record UpdateStudentRequest(
     string? FullName,
@@ -37,7 +39,9 @@ public sealed record UpdateStudentRequest(
     string? GuardianEmail,
     DateOnly? DateOfBirth,
     string? Status,
-    string? Notes);
+    string? Notes,
+    string? Phone = null,
+    decimal? AgreedFee = null);
 
 public sealed record GroupResponse(
     Guid Id,
@@ -112,6 +116,22 @@ public sealed record GroupAnalysisResponse(
     decimal OutstandingTotal,
     decimal MonthlyFee);
 
+public sealed record StudentAttendanceSummaryItem(
+    Guid StudentId,
+    int PresentCount,
+    int AbsentCount,
+    int LateCount,
+    int ExcusedCount,
+    string? LastStatus);
+
+public sealed record GroupAttendanceSummaryResponse(
+    Guid GroupId,
+    int TotalSessions,
+    int PresentTotal,
+    int AbsentTotal,
+    int LateTotal,
+    IReadOnlyList<StudentAttendanceSummaryItem> Students);
+
 public sealed record GroupOperationalSignalResponse(
     Guid Id,
     Guid GroupId,
@@ -133,6 +153,8 @@ public sealed record CreateGroupOperationalSignalRequest(
     string? SuggestedMessage);
 
 public sealed record EnrollmentRequest(Guid StudentId);
+
+public sealed record TransferStudentRequest(Guid? FromGroupId, Guid ToGroupId);
 
 public sealed record ClassSessionResponse(
     Guid Id,

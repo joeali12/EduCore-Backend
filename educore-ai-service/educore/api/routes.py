@@ -63,6 +63,18 @@ async def require_owned_project(
     return project
 
 
+async def require_accessible_project(
+    session: AsyncSession, project_id: uuid.UUID, actor: Actor
+):
+    repo = ProjectRepository(session)
+    project = await repo.get_by_id(project_id)
+    if project is None:
+        raise HTTPException(404, "Project not found")
+    if actor.role != "student":
+        assert_same_user(project.owner_id, actor)
+    return project
+
+
 public_router = APIRouter(prefix="/api")
 # Key + trusted actor from the Backend. Client user_id is never sufficient.
 router = APIRouter(prefix="/api", dependencies=[Depends(require_actor)])
@@ -131,6 +143,7 @@ async def health_check():
         "service": "EduCore RAG",
         "ai_provider": settings.active_provider,
         "ai_model": settings.active_chat_model,
+        "model": settings.active_chat_model,
     }
 
 
@@ -728,7 +741,7 @@ async def create_chat_session(
     except ValueError:
         raise HTTPException(400, "Invalid user or project ID")
     assert_same_user(parsed_user_id, actor)
-    await require_owned_project(session, parsed_project_id, actor)
+    await require_accessible_project(session, parsed_project_id, actor)
 
     service = get_chat_service(session)
 
@@ -759,7 +772,7 @@ async def list_chat_sessions(
     except ValueError:
         raise HTTPException(400, "Invalid user or project ID")
     assert_same_user(parsed_user_id, actor)
-    await require_owned_project(session, parsed_project_id, actor)
+    await require_accessible_project(session, parsed_project_id, actor)
 
     service = get_chat_service(session)
 
@@ -782,7 +795,7 @@ async def get_chat_messages(
 
     service = get_chat_service(session)
     try:
-        return await service.get_messages(parsed_id, actor.id)
+        return await service.get_messages(parsed_id, actor.id, actor.role)
     except PermissionError as exc:
         raise HTTPException(403, "Cannot access this chat session.") from exc
 
@@ -805,7 +818,7 @@ async def ask_question(
 
     service = get_chat_service(session)
     try:
-        await service.require_session_owner(parsed_id, actor.id)
+        await service.require_session_owner(parsed_id, actor.id, actor.role)
     except PermissionError as exc:
         raise HTTPException(403, "Cannot access this chat session.") from exc
 
@@ -845,7 +858,7 @@ async def ask_about_image(
     try:
         image_bytes = await file.read(settings.VISION_MAX_UPLOAD_BYTES + 1)
         service = get_chat_service(session)
-        await service.require_session_owner(parsed_id, actor.id)
+        await service.require_session_owner(parsed_id, actor.id, actor.role)
         return await service.ask_image(
             session_id=parsed_id,
             file_name=file.filename or "exercise-image.png",

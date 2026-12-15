@@ -68,6 +68,23 @@ public static class AcademicRoutes
             })
             .RequirePermission(PermissionNames.StudentsWrite);
 
+        group.MapPost("/{id:guid}/invite", async (
+                Guid id,
+                AcademicController controller,
+                CancellationToken cancellationToken) =>
+                Results.Ok(await controller.Students.ReissueInviteAsync(id, cancellationToken)))
+            .RequirePermission(PermissionNames.StudentsWrite)
+            .WithSummary("Re-issue an activation link for an unactivated student.");
+
+        group.MapPost("/{id:guid}/transfer", async (
+                Guid id,
+                TransferStudentRequest request,
+                AcademicController controller,
+                CancellationToken cancellationToken) =>
+                Results.Ok(await controller.Groups.TransferStudentAsync(id, request, cancellationToken)))
+            .RequireAnyPermission(PermissionNames.GroupsWrite, PermissionNames.StudentsWrite)
+            .WithSummary("Atomically transfer a student from one group to another.");
+
         group.MapPost("/import", async (
                 IFormFile file,
                 AcademicController controller,
@@ -182,11 +199,29 @@ public static class AcademicRoutes
             })
             .RequireAnyPermission(PermissionNames.GroupsWrite, PermissionNames.StudentsWrite);
 
+        group.MapDelete("/{groupId:guid}/enrollments/{studentId:guid}", async (
+                Guid groupId,
+                Guid studentId,
+                AcademicController controller,
+                CancellationToken cancellationToken) =>
+            {
+                await controller.Groups.UnenrollAsync(groupId, studentId, cancellationToken);
+                return Results.NoContent();
+            })
+            .RequireAnyPermission(PermissionNames.GroupsWrite, PermissionNames.StudentsWrite);
+
         group.MapGet("/{groupId:guid}/analysis", async (
                 Guid groupId,
                 AcademicController controller,
                 CancellationToken cancellationToken) =>
                 Results.Ok(await controller.Groups.GetAnalysisAsync(groupId, cancellationToken)))
+            .RequirePermission(PermissionNames.GroupsRead);
+
+        group.MapGet("/{groupId:guid}/attendance-summary", async (
+                Guid groupId,
+                AcademicController controller,
+                CancellationToken cancellationToken) =>
+                Results.Ok(await controller.Groups.GetAttendanceSummaryAsync(groupId, cancellationToken)))
             .RequirePermission(PermissionNames.GroupsRead);
     }
 
