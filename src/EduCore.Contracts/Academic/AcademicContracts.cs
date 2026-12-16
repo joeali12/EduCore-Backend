@@ -10,7 +10,14 @@ public sealed record StudentResponse(
     DateOnly? DateOfBirth,
     string Status,
     DateOnly EnrolledAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    Guid? GroupId = null,
+    string? GroupName = null,
+    string? ActivationUrl = null,
+    bool PortalActive = false,
+    string? Phone = null,
+    string? QrPayload = null,
+    decimal? AgreedFee = null);
 
 public sealed record CreateStudentRequest(
     string FullName,
@@ -20,7 +27,10 @@ public sealed record CreateStudentRequest(
     string? GuardianEmail,
     DateOnly? DateOfBirth,
     string? Gender,
-    string? Notes);
+    string? Notes,
+    Guid? GroupId = null,
+    string? Phone = null,
+    decimal? AgreedFee = null);
 
 public sealed record UpdateStudentRequest(
     string? FullName,
@@ -29,7 +39,9 @@ public sealed record UpdateStudentRequest(
     string? GuardianEmail,
     DateOnly? DateOfBirth,
     string? Status,
-    string? Notes);
+    string? Notes,
+    string? Phone = null,
+    decimal? AgreedFee = null);
 
 public sealed record GroupResponse(
     Guid Id,
@@ -40,7 +52,10 @@ public sealed record GroupResponse(
     int? Capacity,
     string Status,
     string AcademicYear,
-    int ActiveEnrollments);
+    int ActiveEnrollments,
+    Guid? TeacherId,
+    IReadOnlyList<string> ScheduleDays,
+    TimeOnly? ScheduleTime);
 
 public sealed record CreateGroupRequest(
     string Name,
@@ -48,9 +63,98 @@ public sealed record CreateGroupRequest(
     string? Subject,
     decimal MonthlyFee,
     int? Capacity,
-    string AcademicYear);
+    string AcademicYear,
+    Guid? TeacherId = null,
+    IReadOnlyList<string>? ScheduleDays = null,
+    TimeOnly? ScheduleTime = null);
+
+public sealed record AssignGroupTeacherRequest(Guid? TeacherId);
+
+public sealed record UpdateGroupScheduleRequest(IReadOnlyList<string> Days, TimeOnly? Time);
+
+public sealed record GroupAnnouncementResponse(Guid Id, Guid GroupId, string Title, string Body, DateTimeOffset PublishedAt);
+
+public sealed record CreateGroupAnnouncementRequest(string Title, string Body, DateTimeOffset? PublishedAt = null);
+
+public sealed record GroupAssignmentResponse(
+    Guid Id,
+    Guid GroupId,
+    string Title,
+    string? Instructions,
+    DateOnly? DueOn,
+    Guid? AttachmentFileId,
+    Guid? LinkedExamId,
+    DateTimeOffset CreatedAt);
+
+public sealed record CreateGroupAssignmentRequest(
+    string Title,
+    string? Instructions,
+    DateOnly? DueOn,
+    Guid? AttachmentFileId,
+    Guid? LinkedExamId);
+
+public sealed record GroupAssignmentSubmissionResponse(
+    Guid Id,
+    Guid AssignmentId,
+    Guid StudentId,
+    string StudentName,
+    Guid? FileId,
+    string? Notes,
+    DateTimeOffset SubmittedAt);
+
+public sealed record SubmitGroupAssignmentRequest(Guid? FileId, string? Notes);
+
+public sealed record GroupAnalysisResponse(
+    Guid GroupId,
+    string Name,
+    string? Subject,
+    int ActiveStudents,
+    int ExamsCount,
+    int AssignmentsCount,
+    int AnnouncementsCount,
+    int PendingSubmissions,
+    decimal OutstandingTotal,
+    decimal MonthlyFee);
+
+public sealed record StudentAttendanceSummaryItem(
+    Guid StudentId,
+    int PresentCount,
+    int AbsentCount,
+    int LateCount,
+    int ExcusedCount,
+    string? LastStatus);
+
+public sealed record GroupAttendanceSummaryResponse(
+    Guid GroupId,
+    int TotalSessions,
+    int PresentTotal,
+    int AbsentTotal,
+    int LateTotal,
+    IReadOnlyList<StudentAttendanceSummaryItem> Students);
+
+public sealed record GroupOperationalSignalResponse(
+    Guid Id,
+    Guid GroupId,
+    Guid? StudentId,
+    string SignalType,
+    string Severity,
+    string Title,
+    string? Detail,
+    string? SuggestedMessage,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? ResolvedAt);
+
+public sealed record CreateGroupOperationalSignalRequest(
+    Guid? StudentId,
+    string SignalType,
+    string Severity,
+    string Title,
+    string? Detail,
+    string? SuggestedMessage);
 
 public sealed record EnrollmentRequest(Guid StudentId);
+
+public sealed record TransferStudentRequest(Guid? FromGroupId, Guid ToGroupId);
 
 public sealed record ClassSessionResponse(
     Guid Id,

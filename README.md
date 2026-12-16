@@ -1,186 +1,172 @@
 # EduCore Backend
 
-Implementation of the owner-approved EduCore architecture in
-`EduCore_Backend_Architecture_v2_1_merged.md`. The source document is preserved
-byte-for-byte; the implementation decisions and owner approvals are recorded in
-`docs/decisions/`.
+ASP.NET Core **.NET 10** modular monolith for EduCore, implementing the
+owner-approved architecture in `EduCore_Backend_Architecture_v2_1_merged.md`.
+Decisions and approvals live in `docs/decisions/`.
 
-## What is implemented
+| Layer | Project |
+| --- | --- |
+| HTTP API (BFF) | `src/EduCore.Api` |
+| Application contracts / permissions | `src/EduCore.Application`, `src/EduCore.Contracts` |
+| Domain | `src/EduCore.Domain` |
+| EF Core, providers, jobs | `src/EduCore.Infrastructure` |
+| Background worker | `workers/EduCore.Worker` |
+| Integration tests | `tests/EduCore.Infrastructure.Tests` |
 
-- ASP.NET Core `.NET 10` modular monolith (`src/EduCore.Api`) and worker
-  (`workers/EduCore.Worker`).
-- PostgreSQL 17 persistence with EF Core, Dapper queue leases, schema-per-module
-  layout, composite tenant foreign keys, EF query filters, and forced RLS
-  policies in `db/rls.sql`.
-- BFF server-side sessions, CSRF protection, permission checks, tenant switching,
-  platform-only provisioning, and audited operations.
-- Academic, attendance, exams/printing, finance, subscriptions, reporting,
-  AI drafts, file tickets, notifications, and retention services.
-- Provider adapters behind configuration: Paymob, Amazon SES, SMS Misr, Meta
-  WhatsApp Cloud API, S3/CloudFront, and OpenAI. Disabled/sandbox adapters never
-  claim live delivery.
-- PostgreSQL outbox and background jobs with `FOR UPDATE SKIP LOCKED`.
-- Academic-year retention for ordinary academic data, audited platform legal
-  holds, dry-run reporting, and queued private object deletion that coordinates
-  with active holds.
-- Dockerfiles, local PostgreSQL/S3-mock compose, build-only GitHub Actions, and
-  operations runbooks.
+## Status (honest)
 
-## What is new in this snapshot (data-ready v3)
+| Gate | State |
+| --- | --- |
+| Agreed **code** security gates (WebAuthn MFA for platform ops, VerifyFull SSL templates, identity least-privilege, FilesRead ACL, local HTTPS staging) | **Done** — see PR history / `docs/operations/production-readiness-gates-report.md` |
+| Local HTTPS smoke (`https://localhost:8443/health/ready`) | **Done** (Caddy) |
+| Public cloud TLS (ACM + ALB + real domain) | **Paused** — no domain/DNS yet (`docs/operations/cloud-tls-edge-runbook.md`) |
+| Live providers / PITR drill / public launch | **Not declared** |
 
-This snapshot adds local performance tooling and the Windows path for the
-synthetic dataset. Everything below is local-only: it never contacts a payment,
-messaging, or AI provider. A file-by-file summary is in
-[`docs/changes/2026-11-10-data-ready-v3-upload.md`](docs/changes/2026-11-10-data-ready-v3-upload.md).
+Do **not** treat this repository as “production launched” until the cloud TLS
+edge and remaining external gates are proven.
 
-### Load test (`tools/performance/EduCore.LoadTest`)
+## Team collaboration (local for now)
 
-A `.NET 10` console harness that measures the API under real load instead of
-relying on theoretical numbers:
+Collaborators (Frontend, Database, AI, Backend) work from **this GitHub repo**
+and run the stack **on each machine locally**. There is no shared cloud staging
+until a real domain + ACM/ALB exist.
 
-- Authenticates through `POST /api/v1/auth/login`, keeps the BFF session cookie,
-  and sends `X-CSRF-Token` on every write.
-- Mixes 80% reads (`/api/v1/students/`, `/api/v1/groups/`,
-  `/api/v1/reports/dashboard`, `/api/v1/reports/payments`) with 20% attendance
-  writes, using deterministic identifiers that match the synthetic seed.
-- Schedules a target RPS with a concurrency ceiling and reports achieved RPS,
-  p50/p95/p99 latency, HTTP and technical error rates, status-code counts,
-  dropped requests, and the maximum observed concurrency.
-- Writes `artifacts/performance/load-test-<timestamp>.json` plus a per-request
-  `.csv`.
+| Team | Where to look | Local expectation |
+| --- | --- | --- |
+| **Frontend** | Start at [`demos/share/`](demos/share/) (UI demo + handoff), then wire the **new** client to `src/EduCore.Contracts`, OpenAPI (`/openapi/v1.json` in Development), and `src/EduCore.Api/Features/` | Call `http://localhost:8082`; cookie `educore.sid` + CSRF `X-CSRF-Token`, or JWT per `DEMO-1.md` |
+| **Database** | Start at [`demos/share/HANDOFF-DATABASE.md`](demos/share/HANDOFF-DATABASE.md), then EF migrations under `src/EduCore.Infrastructure/Persistence/Migrations`, `db/roles.sql`, `db/rls.sql` | Apply migrate then roles/RLS; app role is `educore_app` (no hard DELETE on `identity.users` / `identity.sessions`) |
+| **AI** | Integrated in backend: `AiService`, `HttpAiProvider` / `OpenAiProvider`, plus `Providers__*` / `AiService__*` in `.env.example` | Use `Providers__Mode=Sandbox` or `Disabled` locally; Live needs a real OpenAI key later |
+| **Backend** | `src/`, `workers/`, `tests/`, `DEMO-1.md` | Own API/worker behavior; keep CI/`dotnet test` green |
 
-Options: `--base-url` (default `http://localhost:8082`), `--rps` (200),
-`--seconds` (1800), `--concurrency` (500), `--email`, `--output`. The password
-comes from `EDUCORE_LOADTEST_PASSWORD`; the default is a local-only test
-credential.
+**Branch note (`demo/1-layered-api`):** this branch is backend + AI + integration handoff only. There is no frontend harness in-repo — new UI lives outside and integrates via contracts/API.
 
-### Windows seed (`tools/performance/seed-local.ps1`)
-
-PowerShell equivalent of `seed-local.sh` with the same guards: it requires
-`-ApplyLocalSyntheticData`, verifies the `educore-postgres` container runs
-`postgres:17-alpine`, verifies a local Unix-socket connection to database
-`educore`, and asks for the literal confirmation `SEED LOCAL EDUCORE` before
-running `tools/performance/seed-local.sql` in a transaction.
-
-### Compose changes
-
-- PostgreSQL is published on `127.0.0.1:${EDUCORE_POSTGRES_HOST_PORT:-5435}:5432`,
-  so a conflicting host port no longer requires editing the file.
-- A `loadtest` service runs under the `performance` profile on the compose
-  network, so the API sees an in-network client and cookie auth keeps working.
-- The API service raises `RateLimit__GlobalPermitLimit` to `30000` for the local
-  loopback stack only, so the load profile measures the API rather than the
-  production-safe limiter.
-
-### Run the local load profile
+**Shared local bring-up (every developer):**
 
 ```bash
-docker compose up -d postgres
+git pull
+docker compose up -d postgres s3mock
 docker compose --profile setup run --rm migrate
 docker compose --profile setup run --rm --no-deps configure-db
-./tools/performance/seed-local.sh --apply-local-synthetic-data
 docker compose up --build -d
-docker compose --profile performance run --rm loadtest
+curl --fail http://localhost:8082/health/ready
 ```
 
-On Windows PowerShell use
-`.\tools\performance\seed-local.ps1 -ApplyLocalSyntheticData` for the seed step,
-or run the harness directly with
-`dotnet run --project tools/performance/EduCore.LoadTest -- --rps 200 --seconds 300`.
+Optional HTTPS on the laptop: see `docs/operations/local-https-staging.md`
+(`https://localhost:8443`). Payments in Sandbox use `FakePaymentProvider` (no
+real charges). Prefer working from `main` after the readiness PR is merged, or
+coordinate on one agreed feature branch.
 
-A passing local run is not performance-gate evidence; the measured 200-RPS run in
-the target environment is still required.
+## Security (what the backend enforces)
+
+- **Auth:** BFF HttpOnly session cookie + CSRF (`X-CSRF-Token`); opaque session
+  tokens never appear in JSON/OpenAPI.
+- **Platform MFA:** active platform operators must complete WebAuthn
+  (`Fido2`) before a full session is issued (dev bypass rejected in Production).
+- **Tenancy:** EF query filters + forced RLS on tenant tables (`db/rls.sql`);
+  global `identity.*` stays without blanket RLS by design (ADR-004).
+- **H-01 compensations:** `educore_app` cannot `DELETE` `identity.users` /
+  `identity.sessions`; expired session purge uses
+  `identity.purge_expired_sessions()` (SECURITY DEFINER). Residual note:
+  `docs/operations/identity-h01-residual.md`.
+- **Transport templates:** Production connection strings document
+  `SSL Mode=VerifyFull`; startup fail-closes on non-encrypting SslMode and on
+  wildcard `AllowedHosts`.
+- **Files ACL (model B):** download/complete allows creator, `files.read`, or
+  `users.manage`; secretary role defaults include `files.read`.
+- **Roles:** runtime `educore_app` (DML + RLS); schema changes only via
+  `educore_migrator` — never `Database.MigrateAsync()` at API startup.
+- **Providers:** `Providers:Mode=Live` refuses incomplete config and Paymob
+  sandbox; Disabled/Sandbox adapters never claim live delivery.
+
+Ops pointers: `docs/operations/local-https-staging.md`,
+`docs/operations/secret-rotation.md`, `docs/operations/tenant-isolation-incident.md`,
+`docs/operations/restore-runbook.md`.
+
+## Tests
+
+Suite: **xUnit + Testcontainers PostgreSQL 17** (Docker required unless
+`EDUCORE_TEST_PG_ADMIN` points at an isolated disposable DB).
+
+```bash
+export DOTNET_ROOT="${DOTNET_ROOT:-$HOME/.dotnet}"
+export PATH="$DOTNET_ROOT:$PATH"
+dotnet test EduCore.slnx
+```
+
+Recent green run on the readiness branch: **190 passed**.
+
+| Area | Test classes (representative) |
+| --- | --- |
+| Auth / sessions / MFA | `AuthAndConcurrencyTests`, `SessionRevocationTests`, `WebAuthnMfaTests` |
+| Startup / public contracts | `Batch1SecurityConfigurationTests`, `ProductionConfigurationTests` |
+| DB privileges / RLS | `IdentityLeastPrivilegeTests`, `DatabaseSecurityVerificationTests`, finance/tenant isolation |
+| Files ACL | `FilesReadAclTests` |
+| Finance / webhooks / concurrency | `SecurityAndFinanceRegressionTests`, `FinanceAndTenantIsolationTests`, `PaymobIntentionTests` |
+| Capacity / AI / privacy | `CapacityPrivacyAndAiTests` |
+| Reporting / retention | `ReportingAndFinancialAuditTests`, cleanup cases in finance/isolation |
+| Architecture / providers | `ArchitectureBoundaryTests`, `ProviderRegistrationTests` |
+
+These tests are **not** a substitute for: full browser E2E, live provider
+sandbox, target-environment load test, or a PITR restore drill.
 
 ## Build
 
-The approved SDK is .NET 10.0.403 (see `global.json`):
+Approved SDK: **.NET 10.0.403** (`global.json`).
 
 ```bash
 dotnet restore EduCore.slnx
 dotnet build EduCore.slnx
 ```
 
-The solution includes PostgreSQL 17 integration tests for payment webhook
-idempotency, allocation integrity, overpayment handling, reversal/webhook races,
-forced tenant RLS, academic-year retention and legal holds, file deletion,
-provider DI configuration, report-export auditing, and worker retry,
-lease-recovery, and dead-letter behavior. The tests use Testcontainers and
-require Docker; they create and remove an isolated disposable database
-container. Run them with:
-
-```bash
-dotnet test EduCore.slnx
-```
-
-These tests are not a substitute for the full API workflow suite, provider
-sandbox verification, target-environment load test, or restore exercise.
-
-## Local dependencies
+## Local stack
 
 ```bash
 docker compose up -d postgres s3mock
+docker compose --profile setup run --rm migrate
+docker compose --profile setup run --rm --no-deps configure-db
+docker compose up --build -d
+curl --fail http://localhost:8082/health/ready
 ```
 
-This starts a disposable PostgreSQL 17 instance with local-only roles and the
-Moto S3-compatible mock.
-It does not apply migrations automatically. Use the procedure in
-`docs/operations/database-provisioning.md` with the local migration role, then
-run `db/roles.sql` and `db/rls.sql`. For the full local API/worker stack see
-`docs/operations/local-docker.md`.
+Optional local HTTPS (Caddy on `:8443`):
 
-Local-only connection values are in `src/EduCore.Api/appsettings.Development.json`
-and `workers/EduCore.Worker/appsettings.Development.json`. They are not
-production credentials.
+```bash
+docker compose -f docker-compose.yml -f docker-compose.https.yml --profile https up --build -d
+curl -k --fail https://localhost:8443/health/ready
+```
+
+Details: `docs/operations/local-docker.md`, `docs/operations/local-https-staging.md`,
+`docs/operations/database-provisioning.md`.
+
+Copy `.env.example` into an approved secret store for non-local environments.
+Production requires `Platform__ConnectionString` and, when `Providers__Mode=Live`,
+complete provider configuration.
 
 ### Frontend-local payment path
 
-Development and compose default to `Providers__Mode=Sandbox` without Paymob
-credentials. In that configuration the API registers the in-process
-`FakePaymentProvider`. It never opens sockets and cannot charge a card.
+Compose/Development default to `Providers__Mode=Sandbox` without Paymob
+credentials → in-process `FakePaymentProvider` (no sockets, no charges). Point the
+new frontend origin at `Auth__PublicWebBaseUrl` / `Cors__AllowedOrigins` (compose
+defaults include `http://localhost:5173` for a local UI server).
 
-- Cash payments work with no provider.
-- Online checkout returns `https://payments.local.test/checkout/fake-{paymentId}`.
-- Simulate a paid webhook with `POST /api/v1/payment-webhooks/FakePayment` and
-  header `X-Paymob-Signature: fake` (or query `hmac=fake`, or omit the
-  signature). Body fields: `eventId`, `orderId`, `amount`, `currency`,
-  `success`.
-- Setting `Providers__Mode=Live` refuses incomplete Paymob configuration and
-  never registers the fake provider.
+### Load test (local only)
 
-A developer-only static harness lives in `frontend-test/` (serve on
-`http://localhost:5173`). See `frontend-test/README.md`.
+See `tools/performance/` and `docs/operations/performance-test-plan.md`. A local
+passing run is not production performance-gate evidence.
 
-### OpenAPI for frontend clients
+## Configuration highlights
 
-With the API running in Development:
+| Key | Purpose |
+| --- | --- |
+| `Platform__ConnectionString` | Runtime DB (`educore_app`); Production → `SSL Mode=VerifyFull` |
+| `Platform__TrustForwardedHeaders` / `TrustedProxyNetworks` | Only behind a known proxy (Caddy/ALB) |
+| `Auth__WebAuthn__*` | Platform MFA RP id/origins; bypass/test flags must be false in Production |
+| `Auth__PublicWebBaseUrl` / `Cors__AllowedOrigins` | Real HTTPS origins in Production |
+| `Providers__Mode` | `Disabled` \| `Sandbox` \| `Live` |
 
-```bash
-curl -sS http://localhost:5152/openapi/v1.json
-```
+## What this repo does not include yet
 
-Compose maps the API to `http://localhost:8082`. Cookie auth uses
-`educore.sid` plus CSRF header `X-CSRF-Token` for state-changing calls after
-login.
-
-## Configuration
-
-Copy `.env.example` into an approved secret store. Production requires
-environment-provided `Platform__ConnectionString` and, when
-`Providers__Mode=Live`, all six provider configurations. Live startup fails fast
-if any provider is incomplete, and refuses `Paymob:Sandbox=true`.
-
-The API and worker must use `educore_app` (RLS enforced). Migrations use
-`educore_migrator`; the application never auto-migrates at startup.
-
-## Status and caveats
-
-- The initial EF migration exists but has not been applied to any database.
-- The data dictionary (`docs/data-dictionary-draft.md`) requires review before
-  the first migration application.
-- No cloud resource, paid provider account, deployment, live message, or card
-  charge was created.
-- No production performance or restore evidence exists yet. See
-  `docs/operations/performance-test-plan.md` and
-  `docs/operations/restore-runbook.md`.
-- Financial/accounting retention and minors' data processing require qualified
-  local legal/accounting review.
+- Purchased public domain / Route 53 / ACM / ALB proof
+- Live SES/Paymob (and related) production secrets
+- Documented PITR restore evidence against a managed database
+- Automatic cloud deployment pipelines beyond build CI

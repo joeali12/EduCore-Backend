@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>EduCore — ابدأ مساحتك</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Readex+Pro:wght@600;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0&display=block" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+:root{--paper:#fff;--canvas:#F7F7F8;--mist:#F1F1F3;--line:#E7E7EA;--line2:#D4D4D9;--txt:#26262B;--mute:#6E6E76;--sk:#26262B;--on:#F5F5F7;--onm:#A8A8B0;--raise:#303036;--bb:#26262B;--bf:#F5F5F7;--pb:#fff;--pf:#26262B;--e:cubic-bezier(.16,1,.3,1);box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--paper:#2A2A2F;--canvas:#1E1E22;--mist:#35353B;--line:#3E3E45;--line2:#51515A;--txt:#F2F2F4;--mute:#A8A8B0;--sk:#151518;--raise:#2A2A2F;--bb:#F5F5F7;--bf:#26262B}}
+:root[data-theme="dark"]{--paper:#2A2A2F;--canvas:#1E1E22;--mist:#35353B;--line:#3E3E45;--line2:#51515A;--txt:#F2F2F4;--mute:#A8A8B0;--sk:#151518;--raise:#2A2A2F;--bb:#F5F5F7;--bf:#26262B}
+html{scroll-padding-top:env(safe-area-inset-top,0px);height:100%}
+*{box-sizing:border-box}
+body{margin:0;min-height:100%;background:var(--canvas);color:var(--txt);font:400 15px/26px 'IBM Plex Sans Arabic',sans-serif;letter-spacing:0}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:40;background:var(--canvas)}
+h1,h2,h3,.num,.dsp,.mono{font-family:'IBM Plex Sans Arabic','Readex Pro',sans-serif;margin:0}
+h1{font-size:30px;line-height:44px;overflow:hidden}h2{font-size:22px;line-height:34px;margin:28px 0 12px}h3{font-size:17px;line-height:28px;margin-bottom:8px}
+.mk{display:block}.mu{color:var(--mute)}.cap{font-size:13px;line-height:20px}.ltr{direction:ltr;text-align:right}
+.ms{font:normal 20px/1 'Material Symbols Outlined';width:20px;height:20px;overflow:hidden;white-space:nowrap;display:inline-block;user-select:none}
+button{font-family:inherit;color:inherit}
+.b{height:44px;padding:0 20px;border-radius:10px;border:1px solid transparent;font:600 15px 'IBM Plex Sans Arabic';cursor:pointer;display:inline-flex;align-items:center;gap:8px;transition:background .18s,transform .1s}.b:active{transform:scale(.98)}
+.b1{background:var(--bb);color:var(--bf)}.b1:hover{opacity:.88}.b2{background:var(--mist)}.b3{border-color:var(--line2);background:none}.b3:hover{background:var(--mist)}.sm{height:36px;padding:0 14px}.w{width:100%;justify-content:center}
+:focus-visible{outline:2px solid color-mix(in srgb,var(--txt) 40%,transparent);outline-offset:2px}
+.f{width:100%;height:48px;border-radius:10px;border:1px solid var(--line2);background:var(--paper);color:inherit;padding:0 14px;font:inherit}.f:focus{outline:0;border-color:var(--txt);box-shadow:0 0 0 3px color-mix(in srgb,var(--txt) 12%,transparent)}
+label{display:grid;gap:6px;font:600 13px/20px 'IBM Plex Sans Arabic';margin-bottom:14px}
+aside{position:fixed;top:0;right:0;bottom:0;width:280px;background:var(--sk);color:var(--on);padding:calc(20px + env(safe-area-inset-top,0px)) 20px calc(20px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;z-index:30;transition:transform .32s var(--e)}
+.logo{display:flex;gap:12px;align-items:center}.mono{width:44px;height:44px;border-radius:12px;background:#3C3E45;color:#F5F5F7;display:grid;place-items:center;box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}.mono svg{width:58%;height:58%;fill:currentColor}
+.por{margin:18px 0 8px;border:1px solid rgba(255,255,255,.2);border-radius:99px;padding:3px 12px;font:600 13px 'IBM Plex Sans Arabic';align-self:flex-start}
+nav{position:relative;display:flex;flex-direction:column;gap:4px;flex:1;margin-top:8px}
+.nv{position:relative;z-index:1;height:48px;border-radius:12px;display:flex;align-items:center;gap:12px;padding:0 14px;color:var(--onm);font:600 15px 'IBM Plex Sans Arabic';background:none;border:0;cursor:pointer;text-align:start;transition:color .2s}.nv:hover{background:var(--raise);color:var(--on)}.nv.on{color:var(--pf);background:none}
+#ind{position:absolute;right:0;left:0;top:0;height:48px;background:var(--pb);border-radius:12px;transition:transform .32s var(--e)}
+.me{display:flex;align-items:center;gap:10px;padding:10px;border-radius:14px;background:var(--raise)}.me .av{background:rgba(255,255,255,.1)}.me b{font-size:13px}
+.mn{margin-right:280px}header{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;height:64px;display:flex;align-items:center;justify-content:space-between;padding:0 32px;background:color-mix(in srgb,var(--canvas) 85%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+main{max-width:1200px;padding:28px 32px 64px}
+.hero{position:relative;overflow:hidden;background:var(--sk);color:var(--on);border-radius:22px;padding:36px 40px;margin-bottom:24px}.hero::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(to bottom,transparent 0 27px,rgba(255,255,255,.06) 27px 28px);-webkit-mask-image:linear-gradient(to right,#000,transparent 60%);mask-image:linear-gradient(to right,#000,transparent 60%);pointer-events:none}.hero>*{position:relative;z-index:1}
+.hero p{color:var(--onm);margin:0 0 20px;max-width:560px}.hero .b1{background:var(--on);color:#26262B}.hero .b3{color:var(--on);border-color:rgba(255,255,255,.25)}.hero .b3:hover{background:var(--raise)}.acts{display:flex;gap:10px;flex-wrap:wrap}
+.chip{display:inline-block;border:1px solid rgba(255,255,255,.25);border-radius:99px;padding:2px 12px;font:600 13px 'IBM Plex Sans Arabic'}.dsp{font-weight:700;font-size:40px;line-height:56px;overflow:hidden;margin:6px 0}
+.hd{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;margin-bottom:24px;flex-wrap:wrap}.hd p{margin:0}
+.kp{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-bottom:24px}.kp>div{background:var(--paper);padding:20px 24px;position:relative}
+.ci{position:absolute;top:18px;inset-inline-end:20px;width:36px;height:36px;border:1px solid var(--line2);border-radius:50%;display:grid;place-items:center}.num{font-size:44px;line-height:52px;font-weight:700;font-feature-settings:"tnum"}
+.pn{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:24px}.g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px}.g3{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.rw{display:flex;align-items:center;gap:12px;padding:14px 0}.rw+.rw{border-top:1px solid var(--line)}.gr{flex:1;min-width:0}.av{width:40px;height:40px;flex:none;border-radius:50%;background:var(--mist);display:grid;place-items:center;font:600 16px 'Readex Pro'}
+.st{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px;border-radius:99px;border:1px solid var(--txt);font:600 13px 'IBM Plex Sans Arabic';white-space:nowrap}.st .ms{font-size:16px;width:16px;height:16px}.st.s{background:var(--bb);color:var(--bf)}.st.h{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--bf) 35%,transparent) 0 1px,transparent 1px 6px),var(--bb);color:var(--bf)}.st.d{border-style:dashed}
+.strip{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:12px 0;text-align:center}.strip>div{background:var(--paper);padding:10px}.strip .num{font-size:22px;line-height:30px;display:block}
+.bar{height:6px;border-radius:9px;background:var(--line);overflow:hidden;margin:8px 0}.bar i{display:block;height:100%;background:var(--txt);border-radius:9px;animation:g .6s var(--e) both}@keyframes g{from{width:0}}
+.tb{width:100%;border-collapse:collapse}.tb th{background:var(--canvas);font:600 13px 'IBM Plex Sans Arabic';text-align:start;padding:12px 16px;color:var(--mute)}.tb td{padding:14px 16px;border-top:1px solid var(--line)}.mo{font:500 13px 'IBM Plex Mono',monospace;direction:ltr;display:inline-block}
+.sw{width:44px;height:24px;border-radius:99px;border:1px solid var(--line2);background:var(--mist);position:relative;cursor:pointer;transition:.2s}.sw::after{content:"";position:absolute;top:3px;right:3px;width:16px;height:16px;border-radius:50%;background:var(--mute);transition:transform .2s var(--e)}.sw.on{background:var(--bb);border-color:var(--bb)}.sw.on::after{background:var(--bf);transform:translateX(-20px)}
+.dz{border:1.5px dashed var(--line2);background:var(--canvas);border-radius:14px;padding:24px;text-align:center;cursor:pointer;margin-bottom:14px;transition:.15s}.dz:hover{border-style:solid;border-color:var(--txt);background:var(--mist)}.dz .ms{font-size:36px;width:36px;height:36px}.dz{display:block}.dz{position:relative}.dz input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}.dz:focus-within{border-style:solid;border-color:var(--txt)}.fl{margin-top:8px}.exg{display:grid;grid-template-columns:1fr 340px;gap:20px;align-items:start}.side{position:sticky;top:84px}.ta{height:auto;min-height:280px;padding:12px 14px;resize:vertical;line-height:1.9;font-size:16px;font-family:inherit}.bar{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:8px}@media(max-width:900px){.exg{grid-template-columns:1fr}.side{position:static}}tr[hidden]{display:none}.gl{display:flex;align-items:center;gap:16px;width:100%;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:16px 20px;margin-bottom:10px;cursor:pointer;text-align:start;color:inherit;font:inherit;transition:transform .18s var(--e),background .18s}.gl:hover{background:var(--mist);transform:translateX(-4px)}.gl .big{font:700 36px/1 'Readex Pro';color:var(--mute);min-width:44px;text-align:center}
+.vc{background:var(--paper);border:1px solid var(--line);border-radius:14px;overflow:hidden}.th{aspect-ratio:16/9;background:var(--mist);display:grid;place-items:center}.th span{width:52px;height:52px;border-radius:50%;background:var(--bb);color:var(--bf);display:grid;place-items:center}.vc>div:last-child{padding:14px 16px}
+.sheet{position:relative;background:var(--paper);border:1px solid var(--line);border-radius:6px;box-shadow:0 1px 0 var(--line),0 8px 0 -4px var(--mist);padding:36px 88px 36px 40px;margin-bottom:20px}.sheet::before{content:"";position:absolute;top:0;bottom:0;right:64px;border-inline-end:1px solid var(--line2)}
+.q{position:relative;margin-bottom:28px;font-size:16px}.q>b{position:absolute;right:-72px;top:0;width:48px;text-align:center;font:700 16px 'Readex Pro'}
+.op{display:flex;align-items:center;gap:12px;height:56px;padding:0 16px;border:1px solid var(--line2);border-radius:10px;margin-top:8px;cursor:pointer;transition:background .18s,color .18s}.op:hover{background:var(--mist)}.op i{width:20px;height:20px;flex:none;border-radius:50%;border:2px solid currentColor}.op.on{background:var(--bb);color:var(--bf)}.op.on i{background:var(--bf);box-shadow:inset 0 0 0 4px var(--bb)}.op.ok{border:2px solid var(--txt)}.op.no{border:1px dashed var(--txt)}.op .ms{margin-inline-start:auto}
+.chat{display:flex;flex-direction:column;gap:12px;min-height:300px;margin-bottom:16px}.bub{max-width:76%;padding:12px 16px;border-radius:18px}.bub.u{align-self:flex-start;background:var(--bb);color:var(--bf);border-end-start-radius:4px}.bub.b{align-self:flex-end;background:var(--mist);border-end-end-radius:4px}
+.sug{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+#layer{position:fixed;inset:0;z-index:60;display:none;place-items:center;background:rgba(38,38,43,.45);backdrop-filter:blur(4px);padding:16px}
+.md{background:var(--paper);border-radius:22px;padding:28px;width:min(520px,100%);box-shadow:0 24px 64px -16px rgba(38,38,43,.5)}.md.pal{width:min(640px,100%)}
+.sel{background:var(--bb);color:var(--bf);border-radius:10px;padding-inline:12px;margin-inline:-12px}.sel .mu{color:inherit;opacity:.7}
+kbd{font:500 13px 'IBM Plex Mono';border:1px solid var(--line2);border-radius:6px;padding:2px 8px}
+.toast{position:fixed;top:calc(20px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);z-index:90;background:var(--bb);color:var(--bf);padding:10px 20px;border-radius:99px;font-weight:600;box-shadow:0 24px 64px -16px rgba(38,38,43,.5);max-width:min(92vw,28rem);text-align:center}
+#cur{position:fixed;inset:0;z-index:100;background:var(--sk);display:grid;place-items:center;visibility:hidden;pointer-events:none;transform:translateX(100%)}#cur .mono{width:72px;height:72px;border-radius:20px}
+.lg{display:grid;grid-template-columns:1fr 1fr;min-height:100vh}.lp{position:relative;overflow:hidden;background:var(--sk);color:var(--on);padding:56px;display:flex;flex-direction:column;justify-content:center;gap:12px;background-image:linear-gradient(to bottom,transparent 27px,rgba(255,255,255,.05) 27px);background-size:100% 28px;animation:ln 4s linear infinite}.lp>*{position:relative}.lp p{color:var(--onm);max-width:360px;margin:0;animation:up .7s var(--e) .35s both}.lp .mk{animation:rv .9s var(--e) .15s both}.lp .mono{width:72px;height:72px;border-radius:20px;animation:fl 4.5s ease-in-out infinite}.lp .mono::after{content:"";position:absolute;inset:-8px;border-radius:26px;border:1px solid rgba(255,255,255,.28);animation:rp 3s ease-out infinite}.fi.ms{position:absolute;width:34px;height:34px;font-size:34px;color:rgba(255,255,255,.16);animation:dr 6s ease-in-out infinite alternate}.lf>form{animation:up .6s var(--e) .15s both}.lf>h3{animation:up .6s var(--e) .4s both}.lf .dm{animation:up .5s var(--e) calc(.5s + var(--i)*70ms) both}.lf .b1.w{position:relative;overflow:hidden}.lf .b1.w::after{content:"";position:absolute;top:0;bottom:0;width:40%;left:-60%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.35),transparent);animation:sh 3.2s ease-in-out 1.2s infinite}
+@keyframes ln{to{background-position:0 28px}}@keyframes up{from{opacity:0;transform:translateY(16px)}}@keyframes rv{from{transform:translateY(105%)}}@keyframes fl{50%{transform:translateY(-8px) rotate(-3deg)}}@keyframes rp{from{transform:scale(.9);opacity:.9}to{transform:scale(1.55);opacity:0}}@keyframes dr{to{transform:translate(14px,-18px) rotate(8deg)}}@keyframes sh{60%,100%{left:130%}}
+.lf{padding:48px;max-width:520px;width:100%;margin:auto}.dm{width:100%;background:none;border:0;text-align:start;cursor:pointer;border-radius:10px}.dm:hover{background:var(--mist)}
+#mb{display:none}.ava{width:40px;height:40px;border-radius:50%;border:1px solid var(--line2);background:var(--line);padding:0;overflow:hidden;cursor:pointer;display:block;transition:transform .15s}.ava svg{width:100%;height:100%;display:block;fill:var(--mute)}.ava:hover{transform:scale(1.06)}.pop{position:absolute;top:50px;left:0;z-index:50;width:230px;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:8px;box-shadow:0 24px 64px -16px rgba(38,38,43,.35)}.pop[hidden]{display:none}.nv2{width:100%;display:flex;gap:10px;align-items:center;height:40px;padding:0 10px;border:0;border-radius:10px;background:none;cursor:pointer;font:600 14px 'IBM Plex Sans Arabic';text-align:start}.nv2:hover{background:var(--mist)}
+@media(max-width:900px){aside{transform:translateX(105%)}aside.open{transform:none}.mn{margin-right:0}header,main{padding-inline:16px}#mb{display:grid}.hero{padding:24px}.dsp{font-size:28px;line-height:40px}.lg{grid-template-columns:1fr}.lp{padding:28px;min-height:160px}.lf{padding:24px}.sheet{padding:28px 60px 28px 20px}.sheet::before{right:44px}.q>b{right:-52px;width:36px}.g2{grid-template-columns:1fr}}
+.bd{display:flex;flex-direction:column;align-items:center;align-self:flex-start;gap:12px}.bd .dsp{margin:0}
+.b{height:auto;min-height:44px;padding:10px 20px;line-height:1.3;white-space:nowrap}.sm{min-height:36px;padding:6px 14px}
+@media(max-width:600px){body{overflow-x:hidden}.rw{flex-wrap:wrap}.rw .gr{flex:1 1 calc(100% - 56px);min-width:0}.rw .gr+*{margin-inline-start:52px}.kp{grid-template-columns:repeat(2,1fr)}.kp>div{padding:16px}.kp>div:last-child:nth-child(odd){grid-column:1/-1}.num{font-size:32px;line-height:40px}.ci{width:28px;height:28px;top:12px;inset-inline-end:12px}.ci .ms{font-size:16px;width:16px;height:16px}h1{font-size:24px;line-height:36px}h2{font-size:19px;line-height:30px}main{padding-top:20px}.pn{padding:18px}.md{padding:20px}.hero{padding:22px 20px;border-radius:18px}.acts .b{flex:1 1 auto;justify-content:center}.hd .b{width:100%;justify-content:center}.lf{padding:20px}.lp{padding:24px 24px 28px;min-height:0}.lp .mono{width:56px;height:56px;border-radius:16px}.lp .dsp{font-size:30px;line-height:42px}.strip .num{font-size:18px;line-height:26px}.bub{max-width:90%}.g3{grid-template-columns:1fr}}
+@media(max-width:900px){aside{visibility:hidden;transition:transform .32s var(--e),visibility 0s .32s}aside.open{visibility:visible;transition:transform .32s var(--e)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app"></div><div id="layer"></div><div id="tt" role="status" aria-live="polite"></div>
+<script>
+const $=s=>document.querySelector(s),app=$('#app');
+const CFG={API:'http://localhost:8082/api/v1'};
+const NAV=[['home','home','الرئيسية'],['groups','groups','المجموعات'],['students','school','الطلاب'],['content','cloud_upload','المحتوى'],['exams','quiz','الامتحانات'],['collect','payments','التحصيل'],['ai','smart_toy','مساعد الـ AI']];
+const S={tok:null,refresh:null,u:null,route:'home',G:[],D:[],jobs:[],ex:[],files:[],fi:0,brief:'',busy:0,screen:'welcome'};
+if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+const LG='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 1 9l4 2.18v6L12 21l7-3.82v-6l2-1.09V17h2V9L12 3zm6.82 6L12 12.72 5.18 9 12 5.28 18.82 9zM17 15.99l-5 2.73-5-2.73v-3.72L12 15l5-2.73v3.72z"/></svg>';
+const PIC='<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="15" r="7"/><path d="M5 40c0-9 7-14 15-14s15 5 15 14z"/></svg>';
+const ic=n=>`<span class="ms">${n}</span>`;
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const money=n=>(n||0)+' ج';
+const bt=(t,a,k='b1')=>`<button class="b ${k}" ${a}>${t}</button>`;
+const pn=(t,b)=>`<div class="pn"><h3>${t}</h3>${b}</div>`;
+const toast=m=>{const t=document.createElement('div');t.className='toast';t.textContent=m;$('#tt').append(t);setTimeout(()=>t.remove(),3200)};
+async function refreshTok(){
+  if(!S.refresh)return false;
+  try{
+    const r=await fetch(CFG.API+'/auth/refresh',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({refreshToken:S.refresh})});
+    if(!r.ok)return false;
+    const j=await r.json();S.tok=j.accessToken;S.refresh=j.refreshToken;return true;
+  }catch(e){return false}
+}
+async function http(method,path,body,extra,retried){
+  const headers={...(extra||{})};
+  if(S.tok)headers.Authorization='Bearer '+S.tok;
+  if(body)headers['Content-Type']='application/json';
+  const r=await fetch(CFG.API+path,{method,headers,body:body?JSON.stringify(body):undefined});
+  if(r.status===401){
+    if(!retried&&await refreshTok())return http(method,path,body,extra,1);
+    S.tok=null;S.u=null;S.screen='login';paint();throw new Error('انتهت الجلسة، سجّل تاني');
+  }
+  if(r.status===429)throw new Error('طلبات كتير. استنى شوية وجرب تاني.');
+  if(!r.ok){let m='حصل خطأ';try{const j=await r.json();m=j.message||j.Message||m}catch(e){}throw new Error(m)}
+  return r.status===204?null:r.json();
+}
+function picked(){return S.files[S.fi]||S.files[0]||null}
+function looksBinary(t){if(!t)return true;const sample=t.slice(0,800);let bad=0;for(const ch of sample){const c=ch.charCodeAt(0);if(c===0||(c<9)||(c>13&&c<32))bad++}return bad>8||sample.startsWith('%PDF')||sample.includes('PK\u0003\u0004')}
+async function extractFile(file){
+  const name=file.name||'ملف', low=name.toLowerCase(), buf=await file.arrayBuffer();
+  if(low.endsWith('.txt')||low.endsWith('.md')||low.endsWith('.csv')||(file.type||'').startsWith('text/')){
+    const t=new TextDecoder('utf-8').decode(buf).replace(/\u0000/g,'');
+    if(!t.trim()||looksBinary(t))throw new Error('الملف النصي فاضي أو مش UTF-8');
+    return t;
+  }
+  if(low.endsWith('.pdf')||file.type==='application/pdf'){
+    if(!window.pdfjsLib)throw new Error('قارئ الـ PDF مش محمّل. ريفرش الصفحة.');
+    const pdf=await pdfjsLib.getDocument({data:buf}).promise;
+    let t='';
+    for(let i=1;i<=pdf.numPages;i++){
+      const p=await pdf.getPage(i);
+      const c=await p.getTextContent();
+      t+=c.items.map(x=>x.str).join(' ')+'\n';
+    }
+    t=t.replace(/[ \t]+\n/g,'\n').replace(/\n{3,}/g,'\n\n').trim();
+    if(t.length<20)throw new Error('الـ PDF مفيهوش نص مقروء (غالبًا صور). حوّله لنص أو اكتب الدرس.');
+    return t;
+  }
+  if(low.endsWith('.docx')){
+    if(!window.JSZip)throw new Error('قارئ الوورد مش محمّل. ريفرش الصفحة.');
+    const zip=await JSZip.loadAsync(buf);
+    const xml=await zip.file('word/document.xml')?.async('string');
+    if(!xml)throw new Error('ملف وورد تالف');
+    const t=xml.replace(/<\/w:p>/g,'\n').replace(/<w:tab\/>/g,'\t').replace(/<[^>]+>/g,'').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/\n{3,}/g,'\n\n').trim();
+    if(t.length<20)throw new Error('ملف الوورد مفيهوش نص كفاية');
+    return t;
+  }
+  if(low.endsWith('.doc'))throw new Error('صيغة .doc القديمة مش مدعومة. احفظ الملف PDF أو DOCX أو TXT.');
+  throw new Error('الصيغة مش مدعومة. ارفع PDF أو DOCX أو TXT.');
+}
+function fileList(){
+  if(!S.files.length)return '<div class="mu">مفيش ملفات متقرية. ارفع PDF أو DOCX أو TXT.</div>';
+  return S.files.map((f,i)=>`<button class="rw dm" style="width:100%;text-align:start;background:${i===S.fi?'var(--mist)':'none'}" data-a="selfile" data-i="${i}">
+    <span class="av">${ic(i===S.fi?'check_circle':'description')}</span>
+    <div class="gr"><b>${esc(f.name)}</b><div class="mu cap">${f.text.length} حرف · ${i===S.fi?'المحدد للامتحان':'اضغط للاختيار'}</div></div>
+  </button>`).join('');
+}
+function fileSelect(){
+  if(!S.files.length)return '<div class="mu">ارفع ملفات من صفحة المحتوى الأول.</div>';
+  return `<label>اختار الملف للامتحان / المراجعة<select class="f" id="filepick">${S.files.map((f,i)=>`<option value="${i}" ${i===S.fi?'selected':''}>${esc(f.name)} — ${f.text.length} حرف</option>`).join('')}</select></label>
+    <pre class="mu" style="white-space:pre-wrap;max-height:140px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:12px">${esc((picked()?.text||'').slice(0,900))}${(picked()?.text||'').length>900?'…':''}</pre>`;
+}
+async function hydrate(){
+  const [g,st,inv,jobs,ex]=await Promise.all([
+    http('GET','/groups?limit=50').catch(()=>({items:[]})),
+    http('GET','/students?limit=50').catch(()=>({items:[]})),
+    http('GET','/invoices?limit=50').catch(()=>({items:[]})),
+    http('GET','/ai/jobs?limit=20').catch(()=>({items:[]})),
+    http('GET','/exams?limit=20').catch(()=>({items:[]}))
+  ]);
+  S.G=(g.items||[]).map(x=>({id:x.id,n:x.name,t:x.subject||'عام',f:x.monthlyFee||0}));
+  const due={};(inv.items||[]).forEach(i=>{const b=i.balance??((i.totalAmount||0)-(i.paidAmount||0));if(i.studentId&&b>0)due[i.studentId]=(due[i.studentId]||0)+b});
+  S.D=(st.items||[]).map(s=>({id:s.id,n:s.fullName,c:s.studentCode,due:due[s.id]||0}));
+  S.jobs=jobs.items||[];
+  S.exLive=ex.items||[];
+}
+async function ensureGroup(){
+  if(S.G[0])return S.G[0];
+  const g=await http('POST','/groups',{name:'مجموعتي الأولى',description:'اتعملت تلقائي عشان الـ AI يشتغل',subject:'عام',monthlyFee:100,academicYear:'2026-2027'});
+  const row={id:g.id,n:g.name,t:g.subject||'عام',f:g.monthlyFee||100};
+  S.G=[row];
+  return row;
+}
+function jobQs(raw){
+  let o=raw;if(typeof o==='string'){try{o=JSON.parse(o)}catch(e){o={}}}o=o||{};
+  return {title:o.title||'مسودة AI',instructions:o.instructions||(Array.isArray(o.instructions)?o.instructions.join(' '):''),questions:o.questions||[]};
+}
+async function pollJob(id){
+  let x=await http('GET','/ai/jobs/'+id);
+  for(let i=0;i<40&&(x.status==='Queued'||x.status==='Running');i++){
+    await new Promise(r=>setTimeout(r,3000));
+    x=await http('GET','/ai/jobs/'+id);
+  }
+  return x;
+}
+async function runAi({kind,topic,text}){
+  const g=await ensureGroup();
+  const src=(text||'').trim();
+  if(!src)throw new Error('مفيش نص يتراجع. ارفع محتوى أو اكتب مادة الدرس.');
+  const job=await http('POST','/ai/exams',{
+    groupId:g.id,subject:g.t||'عام',topic:topic||kind,questionCount:4,totalMarks:20,
+    instructions:kind,sourceMaterial:src.slice(0,90000)
+  });
+  toast('الـ AI بيشتغل…');
+  const done=await pollJob(job.id);
+  if(done.status!=='Completed')throw new Error(done.error||('التوليد: '+(done.status||'فشل')));
+  const parsed=jobQs(done.outputJson);
+  S.jobs.unshift(done);
+  if(kind==='exam'){
+    S.ex.push({id:done.id,t:parsed.title,g:g.n,q:parsed.questions,raw:parsed});
+  }
+  S.brief=(parsed.title?parsed.title+'\n':'')+(typeof parsed.instructions==='string'?parsed.instructions:JSON.stringify(parsed.instructions||''))+'\n'+(parsed.questions||[]).map((q,i)=> (i+1)+') '+(q.text||q.question||'')).join('\n');
+  return done;
+}
+function dashText(){
+  return [
+    'تحليل مساحة العمل',
+    'المالك: '+(S.u&&S.u.n),
+    'المجموعات: '+S.G.length+' — '+(S.G.map(g=>g.n+' / '+g.t).join('؛ ')||'لا يوجد'),
+    'الطلاب: '+S.D.length+' — '+(S.D.map(s=>s.n+' مستحق '+s.due).join('؛ ')||'لا يوجد'),
+    'مستحقات: '+S.D.reduce((a,s)=>a+s.due,0),
+    'جوبز AI: '+(S.jobs||[]).length,
+    'ملفات مرفوعة محليًا: '+S.files.length,
+    S.files.map(f=>'- '+f.name+' ('+f.kind+')').join('\n')
+  ].join('\n');
+}
+function welcome(){
+  app.innerHTML=`<div class="lg"><div class="lp">${[['menu_book','8%','12%',0],['quiz','22%','70%',1.2],['smart_toy','46%','16%',2.1],['payments','60%','76%',.6]].map(([n,t,l,d])=>`<span class="ms fi" style="top:${t};left:${l};animation-delay:${d}s">${n}</span>`).join('')}
+    <div class="bd"><div class="mono">${LG}</div><h1 class="dsp"><span class="mk">EduCore</span></h1></div>
+    <p>مساحة جديدة. الـ AI بيتعلم من محتواك، يولّد امتحانات، ويراجع أرقام الداشبورد.</p></div>
+    <div class="lf">
+      <h2 style="margin-top:0">أهلًا</h2>
+      <p class="mu">مفيش حسابات تجريبية. اعمل مساحتك وابدأ من صفر.</p>
+      ${bt('إنشاء مساحة جديدة','data-a="go" data-s="signup"','b1 w')}
+      <div style="height:10px"></div>
+      ${bt('عندي حساب — دخول','data-a="go" data-s="login"','b3 w')}
+    </div></div>`;
+}
+function signup(){
+  app.innerHTML=`<div class="lg"><div class="lp"><div class="bd"><div class="mono">${LG}</div><h1 class="dsp"><span class="mk">مساحة جديدة</span></h1></div>
+    <p>هتتبني لك مساحة فاضية. الباسورد ١٢ حرف على الأقل.</p></div>
+    <div class="lf"><form data-f="signup"><h2 style="margin-top:0">إنشاء حساب</h2>
+      <label>اسمك<input class="f" name="fullName" required></label>
+      <label>اسم السنتر / المساحة<input class="f" name="workspaceName" required placeholder="سنتر النور"></label>
+      <label>نوع المساحة<select class="f" name="type"><option value="EducationCenter">سنتر</option><option value="PrivateTeacher">معلم مستقل</option></select></label>
+      <label>البريد<input class="f ltr" name="email" type="email" required autocomplete="username"></label>
+      <label>كلمة المرور (١٢+)<input class="f ltr" name="password" type="password" required minlength="12" autocomplete="new-password"></label>
+      ${bt('ابدأ','type="submit"','b1 w')}
+    </form>
+    <button class="dm mu" data-a="go" data-s="welcome">رجوع</button></div></div>`;
+}
+function login(){
+  app.innerHTML=`<div class="lg"><div class="lp"><div class="bd"><div class="mono">${LG}</div><h1 class="dsp"><span class="mk">دخول</span></h1></div><p>مساحتك الحالية.</p></div>
+    <div class="lf"><form data-f="login"><h2 style="margin-top:0">تسجيل الدخول</h2>
+      <label>البريد<input class="f ltr" name="email" type="email" required></label>
+      <label>كلمة المرور<input class="f ltr" name="password" type="password" required></label>
+      ${bt('دخول','type="submit"','b1 w')}</form>
+      <button class="dm mu" data-a="go" data-s="welcome">مساحة جديدة</button></div></div>`;
+}
+function kpis(a){return `<div class="kp">${a.map(([l,v,s,i])=>`<div><span class="ci">${ic(i)}</span><div class="mu cap">${l}</div><div class="num">${v}</div><div class="mu cap">${s}</div></div>`).join('')}</div>`}
+function shell(){
+  const u=S.u;
+  app.innerHTML=`<aside><div class="logo"><div class="mono">${LG}</div><div><b style="font:700 18px 'Readex Pro'">EduCore</b><div class="cap" style="color:var(--onm)">${esc(u.tenant||'مساحتي')}</div></div></div>
+    <div class="por">مالك المساحة</div>
+    <nav><div id="ind"></div>${NAV.map(n=>`<button class="nv" data-a="nav" data-r="${n[0]}">${ic(n[1])}${n[2]}</button>`).join('')}</nav></aside>
+    <div class="mn"><header><div style="display:flex;gap:10px;align-items:center">
+      <button id="mb" class="b b3 sm" data-a="menu" aria-label="القائمة">${ic('menu')}</button>
+      <span class="cap mu">${new Date().toLocaleDateString('ar-EG',{weekday:'long',day:'numeric',month:'long'})}</span></div>
+      <div style="position:relative"><button class="ava" data-a="me" aria-label="حسابي">${PIC}</button>
+      <div class="pop" id="pop" hidden><div style="padding:6px 8px 10px"><b>${esc(u.n)}</b><div class="mu cap">${esc(u.email)}</div></div>
+      <button class="nv2" data-a="out">${ic('logout')} خروج</button></div></div></header>
+      <main id="view"></main></div>`;
+  view(); setNav();
+}
+function setNav(){const i=NAV.findIndex(x=>x[0]===S.route);document.querySelectorAll('.nv').forEach((x,j)=>x.classList.toggle('on',j===i));const ind=$('#ind');if(ind){const b=document.querySelectorAll('.nv')[i];ind.style.transform=`translateY(${b?b.offsetTop:0}px)`;ind.style.opacity=i<0?0:1}}
+function view(){const v=$('#view');if(!v)return;v.innerHTML=V[S.route]()}
+const empty=(t,d,b)=>`<section class="hero"><span class="chip">مساحة فاضية</span><h1 class="dsp"><span class="mk">${t}</span></h1><p>${d}</p><div class="acts">${b}</div></section>`;
+const V={};
+V.home=()=>empty('صباح الخير يا '+esc(S.u.n.split(' ')[0]),'ابدأ بمجموعة، ارفع درس، وسيب الـ AI يراجع الأرقام والامتحانات.',
+    bt(ic('groups')+' أول مجموعة','data-a="nav" data-r="groups"')+bt(ic('smart_toy')+' اسأل الـ AI','data-a="nav" data-r="ai"','b3'))
+  +kpis([['المجموعات',S.G.length,'على المساحة','groups'],['الطلاب',S.D.length,'مسجّلين','school'],['مستحقات',money(S.D.reduce((a,s)=>a+s.due,0)),'مفتوحة','payments'],['جوبز AI',(S.jobs||[]).length,'توليد ومراجعة','smart_toy']])
+  +g2(pn('آخر شغل الـ AI',(S.jobs||[]).slice(0,5).map(j=>`<div class="rw"><span class="av">AI</span><div class="gr"><b>${esc(j.jobType||'Exam')}</b><div class="mu cap">${esc(j.status)} · ${esc((j.error||'').slice(0,80))}</div></div></div>`).join('')||'<div class="mu">لسه مفيش. ولّد امتحان أو اطلب تحليل الداشبورد.</div>'),
+      pn('تحليل سريع',`<p class="mu">${esc(S.brief||'اضغط «تحليل الداشبورد» من مساعد الـ AI بعد ما تضيف بيانات.')}</p>${bt('تحليل الداشبورد الآن','data-a="aidash"')}`));
+function g2(a,b){return `<div class="g2">${a}${b}</div>`}
+V.groups=()=>`<div class="hd"><div><h1><span class="mk">المجموعات</span></h1><p class="mu">من غير مجموعة الـ AI مش هيقدر يولّد امتحان مربوط بالسنتر.</p></div>${bt(ic('add')+' مجموعة','data-a="addg"')}</div>`
+  +(S.G.length?S.G.map(g=>pn(esc(g.n),`<div class="mu cap">${esc(g.t)} · ${money(g.f)} / شهر</div>`)).join(''):'<div class="mu">مفيش مجموعات.</div>');
+V.students=()=>`<div class="hd"><div><h1><span class="mk">الطلاب</span></h1><p class="mu">أضف طالب عشان التحصيل وتحليل الداشبورد يبقوا حقيقيين.</p></div>${bt(ic('person_add')+' طالب','data-a="adds"')}</div>`
+  +(S.D.length?`<table class="tb"><tr><th>الاسم</th><th>كود</th><th>مستحق</th></tr>${S.D.map(s=>`<tr><td><b>${esc(s.n)}</b></td><td class="mo">${esc(s.c||'')}</td><td>${money(s.due)}</td></tr>`).join('')}</table>`:'<div class="mu">مفيش طلاب.</div>');
+V.content=()=>`<div class="hd"><div><h1><span class="mk">المحتوى</span></h1><p class="mu">ارفع PDF أو DOCX أو TXT، اختار الملف، وبعدين ولّد امتحان منه.</p></div></div>`
+  +pn('رفع / لصق',`<label class="dz">نص الدرس<textarea class="f ta" id="src" style="min-height:160px" placeholder="الصق الدرس هنا">${esc((picked()&&picked().text)||'')}</textarea></label>
+    <label>ملف PDF / وورد / نص<input class="f" type="file" id="ff" accept=".txt,.md,.csv,.pdf,.docx,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple></label>
+    <div class="mu cap" id="fl">الملف المحدد هو اللي هيتحول لامتحان.</div>
+    <div class="acts">${bt('حفظ النص الحالي','data-a="savec"','b3')}${bt('مراجعة الملف المحدد','data-a="aireview"')}${bt('امتحان من الملف المحدد','data-a="aiexam"')}</div>`)
+  +pn('اختار الملف',fileList());
+V.exams=()=>`<div class="hd"><div><h1><span class="mk">الامتحانات</span></h1><p class="mu">اختار ملف من المحتوى، وبعدين ولّد منه.</p></div>${bt(ic('smart_toy')+' إنشاء بالـ AI','data-a="nav" data-r="ai"')}</div>`
+  +pn('من أي ملف؟',fileSelect()+`<div class="acts">${bt('امتحان من الملف المحدد','data-a="aiexam"')}</div>`)
+  +pn('مسودات اتعملت هنا',(S.ex||[]).map(e=>`<div class="rw"><span class="av">؟</span><div class="gr"><b>${esc(e.t)}</b><div class="mu cap">${(e.q||[]).length} سؤال · ${esc(e.g||'')}</div>
+    ${(e.q||[]).slice(0,8).map((q,i)=>`<div class="mu">${i+1}) ${esc(q.text||q.question||JSON.stringify(q))}</div>`).join('')}</div></div>`).join('')||'<div class="mu">لسه مفيش امتحانات متولَّدة.</div>')
+  +pn('على الباك',(S.exLive||[]).map(e=>`<div class="rw"><span class="av">E</span><div class="gr"><b>${esc(e.title||e.name||e.id)}</b><div class="mu cap">${esc(e.status||'')}</div></div></div>`).join('')||'<div class="mu">مفيش امتحانات محفوظة على الباك لسه.</div>');
+V.collect=()=>`<div class="hd"><div><h1><span class="mk">التحصيل</span></h1><p class="mu">حصّل طالب عليه رصيد، وبعدين اطلب من الـ AI يراجع الأرقام.</p></div></div>`
+  +(S.D.filter(s=>s.due).map(s=>`<div class="rw"><span class="av">${esc(s.n[0]||'?')}</span><div class="gr"><b>${esc(s.n)}</b><div class="mu cap">${money(s.due)}</div></div>${bt('تحصيل',`data-a="pay" data-id="${s.id}" data-a2="${s.due}"`,'b1 sm')}</div>`).join('')||'<div class="mu">مفيش مستحقات، أو لسه مفيش طلاب.</div>');
+V.ai=()=>`<div class="hd"><div><h1><span class="mk">مساعد الـ AI</span></h1><p class="mu">اختار الملف الأول، وبعدين ولّد الامتحان منه. النص بيتبعت زي ما اتقري من الملف.</p></div></div>`
+  +pn('ماذا يعمل؟',`<div class="acts">${bt('تحليل الداشبورد','data-a="aidash"')}${bt('مراجعة الملف المحدد','data-a="aireview"','b3')}${bt('امتحان من الملف المحدد','data-a="aiexam"')}</div>
+    ${fileSelect()}
+    <label>موضوع الامتحان<input class="f" id="ai_topic" placeholder="موضوع الامتحان" value="${esc((picked()&&picked().name)||'مراجعة الدرس')}"></label>
+    <label>تعديل النص قبل التوليد<textarea class="f ta" id="ai_src" style="min-height:140px" placeholder="نص الدرس">${esc((picked()&&picked().text)||'')}</textarea></label>
+    ${bt('ولّد من النص الظاهر','data-a="aigen"')}
+    <pre class="mu" style="white-space:pre-wrap;margin-top:16px">${esc(S.brief||'النتيجة هتظهر هنا.')}</pre>`);
+function paint(){if(!S.u){if(S.screen==='signup')signup();else if(S.screen==='login')login();else welcome();return}shell()}
+async function enter(tokens){
+  S.tok=tokens.accessToken;S.refresh=tokens.refreshToken;
+  const s=tokens.session||await http('GET','/auth/session');
+  S.u={id:s.userId,n:s.fullName,email:s.email,tenant:s.activeTenantName,role:s.role};
+  await hydrate();S.screen='app';S.route='home';paint();
+}
+const H={
+  go:a=>{S.screen=a.dataset.s;paint()},
+  nav:a=>{S.route=a.dataset.r;const sd=document.querySelector('aside');if(sd)sd.classList.remove('open');view();setNav()},
+  menu:()=>document.querySelector('aside').classList.toggle('open'),
+  me:()=>{const p=$('#pop');if(p)p.hidden=!p.hidden},
+  out:()=>{S.tok=null;S.u=null;S.screen='welcome';paint()},
+  addg:()=>openF('مجموعة جديدة',`<label>الاسم<input class="f" name="name" required></label><label>المادة<input class="f" name="subject" value="عام"></label><label>المصروف الشهري<input class="f ltr" name="fee" type="number" value="200"></label>`,'g'),
+  adds:()=>openF('طالب جديد',`<label>الاسم<input class="f" name="fullName" required></label>`,'s'),
+  savec:()=>{const t=($('#src')||{}).value||'';if(!t.trim())return toast('اكتب النص');S.files.unshift({name:'درس '+new Date().toLocaleTimeString('ar-EG'),kind:'text',text:t});S.fi=0;toast('اتحفظ الدرس');view()},
+  selfile:a=>{S.fi=+a.dataset.i||0;const f=picked();if(f){const s=$('#src'),t=$('#ai_src'),tp=$('#ai_topic');if(s)s.value=f.text;if(t)t.value=f.text;if(tp)tp.value=f.name}view()},
+  pay:a=>{const id=a.dataset.id,amt=Math.max(1,+a.dataset.a2||1);
+    http('POST','/payments/f6-collect',{studentId:id,amount:amt,billingMonth:new Date().toISOString().slice(0,10),sendParentMessage:false},{'Idempotency-Key':crypto.randomUUID()}).then(async()=>{toast('اتحصّل');await hydrate();view()}).catch(e=>toast(e.message))}
+};
+async function withAi(fn){if(S.busy)return;S.busy=1;try{await fn()}catch(e){toast(e.message||'فشل الـ AI')}finally{S.busy=0;view()}}
+H.aidash=()=>withAi(async()=>{await hydrate();await runAi({kind:'dashboard',topic:'تحليل الداشبورد',text:dashText()});toast('التحليل جاهز')});
+function sourceText(){
+  const box=((($('#src')||{}).value)||(($('#ai_src')||{}).value)||'').trim();
+  const f=picked();
+  if(f&&f.text&&(!box||box===f.text.trim()))return f.text;
+  if(box)return box;
+  return (f&&f.text)||'';
+}
+H.aireview=()=>withAi(async()=>{const f=picked();await runAi({kind:'review',topic:'مراجعة '+(f&&f.name||'المحتوى'),text:sourceText()});toast('المراجعة جاهزة')});
+H.aiexam=()=>withAi(async()=>{const f=picked();await runAi({kind:'exam',topic:(($('#ai_topic')||{}).value)||(f&&f.name)||'امتحان',text:sourceText()});toast('الامتحان اتولّد من: '+(f&&f.name||'النص'));S.route='exams'});
+H.aigen=()=>withAi(async()=>{await runAi({kind:'exam',topic:(($('#ai_topic')||{}).value)||'امتحان',text:sourceText()});toast('جاهز')});
+function openF(t,fields,k){const l=$('#layer');l.style.display='grid';l.innerHTML=`<form class="md" data-f="${k}"><h2 style="margin-top:0">${t}</h2>${fields}<div style="display:flex;gap:10px;justify-content:flex-end">${bt('إلغاء','type="button" data-a="close"','b3')}${bt('حفظ','type="submit"')}</div></form>`}
+H.close=()=>{$('#layer').style.display='none';$('#layer').innerHTML=''};
+document.addEventListener('click',e=>{
+  const sd=document.querySelector('aside');if(sd&&sd.classList.contains('open')&&!e.target.closest('aside,#mb'))sd.classList.remove('open');
+  const p=$('#pop');if(p&&!e.target.closest('.ava,.pop'))p.hidden=true;
+  const a=e.target.closest('[data-a]');if(a&&H[a.dataset.a])H[a.dataset.a](a);
+  if(e.target.id==='layer')H.close();
+});
+document.addEventListener('change',e=>{
+  if(e.target.id==='filepick'){S.fi=+e.target.value||0;const f=picked();const t=$('#ai_src'),s=$('#src'),tp=$('#ai_topic');if(f&&t)t.value=f.text;if(f&&s)s.value=f.text;if(f&&tp)tp.value=f.name;view();return}
+  if(e.target.id==='ff'&&e.target.files&&e.target.files.length){
+    const list=[...e.target.files];
+    toast('بنقرأ '+list.length+' ملف…');
+    Promise.all(list.map(async f=>{
+      const text=await extractFile(f);
+      return {name:f.name,kind:f.name.split('.').pop()||'file',text};
+    })).then(rows=>{
+      S.files=rows.concat(S.files);
+      S.fi=0;
+      const s=$('#src');if(s)s.value=rows[0].text;
+      toast('اتقري: '+rows.map(r=>r.name).join('، '));
+      view();
+    }).catch(err=>toast(err.message||'الملف مش مقروء'));
+  }
+});
+document.addEventListener('submit',e=>{
+  e.preventDefault();const f=e.target,k=f.dataset.f,d=Object.fromEntries(new FormData(f).entries());
+  const go=async()=>{
+    if(k==='signup'){const t=await http('POST','/auth/welcome',{fullName:d.fullName,email:d.email,password:d.password,workspaceName:d.workspaceName,type:d.type});await enter(t);return}
+    if(k==='login'){const t=await http('POST','/auth/token',{email:d.email,password:d.password});await enter(t);return}
+    if(k==='g'){await http('POST','/groups',{name:d.name,subject:d.subject||'عام',monthlyFee:Number(d.fee||100),academicYear:'2026-2027'});H.close();await hydrate();view();toast('اتضافت المجموعة');return}
+    if(k==='s'){await http('POST','/students',{fullName:d.fullName});H.close();await hydrate();view();toast('اتضاف الطالب')}
+  };
+  go().catch(err=>toast(err.message||'فشل'));
+});
+paint();
+</script>
+</body>
+</html>

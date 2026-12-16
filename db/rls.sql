@@ -71,16 +71,34 @@ AS $fn$
     SELECT app_private.flag('app.worker')
 $fn$;
 
+CREATE OR REPLACE FUNCTION app_private.is_teacher()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+PARALLEL SAFE
+AS $fn$
+    SELECT EXISTS (
+        SELECT 1
+        FROM tenancy.memberships m
+        WHERE m.tenant_id = app_private.current_tenant_id()
+          AND m.user_id = app_private.current_user_id()
+          AND m.role = 'Teacher'
+          AND m.status = 'Active'
+    )
+$fn$;
+
 REVOKE ALL ON FUNCTION app_private.current_tenant_id() FROM PUBLIC;
 REVOKE ALL ON FUNCTION app_private.current_user_id() FROM PUBLIC;
 REVOKE ALL ON FUNCTION app_private.flag(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app_private.is_platform_operator() FROM PUBLIC;
 REVOKE ALL ON FUNCTION app_private.is_worker() FROM PUBLIC;
+REVOKE ALL ON FUNCTION app_private.is_teacher() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION app_private.current_tenant_id() TO educore_app;
 GRANT EXECUTE ON FUNCTION app_private.current_user_id() TO educore_app;
 GRANT EXECUTE ON FUNCTION app_private.flag(text) TO educore_app;
 GRANT EXECUTE ON FUNCTION app_private.is_platform_operator() TO educore_app;
 GRANT EXECUTE ON FUNCTION app_private.is_worker() TO educore_app;
+GRANT EXECUTE ON FUNCTION app_private.is_teacher() TO educore_app;
 
 -- ---------------------------------------------------------------------------
 -- Standard tenant-owned tables.
@@ -101,6 +119,38 @@ CREATE POLICY tenant_isolation ON academic.students
     FOR ALL TO educore_app
     USING (tenant_id = app_private.current_tenant_id())
     WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON academic.students;
+CREATE POLICY teacher_scope ON academic.students AS RESTRICTIVE
+    FOR ALL TO educore_app
+    USING (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM academic.enrollments e
+        JOIN academic.groups g ON g.tenant_id = e.tenant_id AND g.id = e.group_id
+        WHERE e.tenant_id = academic.students.tenant_id
+          AND e.student_id = academic.students.id
+          AND e.status = 'Active'
+          AND g.teacher_id = app_private.current_user_id()
+    ))
+    WITH CHECK (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM academic.enrollments e
+        JOIN academic.groups g ON g.tenant_id = e.tenant_id AND g.id = e.group_id
+        WHERE e.tenant_id = academic.students.tenant_id
+          AND e.student_id = academic.students.id
+          AND e.status = 'Active'
+          AND g.teacher_id = app_private.current_user_id()
+    ));
+DROP POLICY IF EXISTS teacher_insert_guard ON academic.students;
+CREATE POLICY teacher_insert_guard ON academic.students AS RESTRICTIVE
+    FOR INSERT TO educore_app WITH CHECK (NOT app_private.is_teacher());
+DROP POLICY IF EXISTS teacher_update_guard ON academic.students;
+CREATE POLICY teacher_update_guard ON academic.students AS RESTRICTIVE
+    FOR UPDATE TO educore_app USING (NOT app_private.is_teacher()) WITH CHECK (NOT app_private.is_teacher());
+DROP POLICY IF EXISTS teacher_delete_guard ON academic.students;
+CREATE POLICY teacher_delete_guard ON academic.students AS RESTRICTIVE
+    FOR DELETE TO educore_app USING (NOT app_private.is_teacher());
+DROP POLICY IF EXISTS student_portal_lookup ON academic.students;
+CREATE POLICY student_portal_lookup ON academic.students
+    FOR SELECT TO educore_app
+    USING (app_private.flag('app.student_lookup'));
 
 ALTER TABLE academic.groups ENABLE ROW LEVEL SECURITY;
 ALTER TABLE academic.groups FORCE ROW LEVEL SECURITY;
@@ -109,6 +159,20 @@ CREATE POLICY tenant_isolation ON academic.groups
     FOR ALL TO educore_app
     USING (tenant_id = app_private.current_tenant_id())
     WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON academic.groups;
+CREATE POLICY teacher_scope ON academic.groups AS RESTRICTIVE
+    FOR ALL TO educore_app
+    USING (NOT app_private.is_teacher() OR teacher_id = app_private.current_user_id())
+    WITH CHECK (NOT app_private.is_teacher() OR teacher_id = app_private.current_user_id());
+DROP POLICY IF EXISTS teacher_insert_guard ON academic.groups;
+CREATE POLICY teacher_insert_guard ON academic.groups AS RESTRICTIVE
+    FOR INSERT TO educore_app WITH CHECK (NOT app_private.is_teacher());
+DROP POLICY IF EXISTS teacher_update_guard ON academic.groups;
+CREATE POLICY teacher_update_guard ON academic.groups AS RESTRICTIVE
+    FOR UPDATE TO educore_app USING (NOT app_private.is_teacher()) WITH CHECK (NOT app_private.is_teacher());
+DROP POLICY IF EXISTS teacher_delete_guard ON academic.groups;
+CREATE POLICY teacher_delete_guard ON academic.groups AS RESTRICTIVE
+    FOR DELETE TO educore_app USING (NOT app_private.is_teacher());
 
 ALTER TABLE academic.enrollments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE academic.enrollments FORCE ROW LEVEL SECURITY;
@@ -117,6 +181,30 @@ CREATE POLICY tenant_isolation ON academic.enrollments
     FOR ALL TO educore_app
     USING (tenant_id = app_private.current_tenant_id())
     WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON academic.enrollments;
+CREATE POLICY teacher_scope ON academic.enrollments AS RESTRICTIVE
+    FOR ALL TO educore_app
+    USING (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM academic.groups g
+        WHERE g.tenant_id = academic.enrollments.tenant_id
+          AND g.id = academic.enrollments.group_id
+          AND g.teacher_id = app_private.current_user_id()
+    ))
+    WITH CHECK (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM academic.groups g
+        WHERE g.tenant_id = academic.enrollments.tenant_id
+          AND g.id = academic.enrollments.group_id
+          AND g.teacher_id = app_private.current_user_id()
+    ));
+DROP POLICY IF EXISTS teacher_insert_guard ON academic.enrollments;
+CREATE POLICY teacher_insert_guard ON academic.enrollments AS RESTRICTIVE
+    FOR INSERT TO educore_app WITH CHECK (NOT app_private.is_teacher());
+DROP POLICY IF EXISTS teacher_update_guard ON academic.enrollments;
+CREATE POLICY teacher_update_guard ON academic.enrollments AS RESTRICTIVE
+    FOR UPDATE TO educore_app USING (NOT app_private.is_teacher()) WITH CHECK (NOT app_private.is_teacher());
+DROP POLICY IF EXISTS teacher_delete_guard ON academic.enrollments;
+CREATE POLICY teacher_delete_guard ON academic.enrollments AS RESTRICTIVE
+    FOR DELETE TO educore_app USING (NOT app_private.is_teacher());
 
 ALTER TABLE academic.class_sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE academic.class_sessions FORCE ROW LEVEL SECURITY;
@@ -125,6 +213,103 @@ CREATE POLICY tenant_isolation ON academic.class_sessions
     FOR ALL TO educore_app
     USING (tenant_id = app_private.current_tenant_id())
     WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON academic.class_sessions;
+CREATE POLICY teacher_scope ON academic.class_sessions AS RESTRICTIVE
+    FOR ALL TO educore_app
+    USING (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM academic.groups g
+        WHERE g.tenant_id = academic.class_sessions.tenant_id
+          AND g.id = academic.class_sessions.group_id
+          AND g.teacher_id = app_private.current_user_id()
+    ))
+    WITH CHECK (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM academic.groups g
+        WHERE g.tenant_id = academic.class_sessions.tenant_id
+          AND g.id = academic.class_sessions.group_id
+          AND g.teacher_id = app_private.current_user_id()
+    ));
+
+ALTER TABLE academic.group_announcements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE academic.group_announcements FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation ON academic.group_announcements;
+CREATE POLICY tenant_isolation ON academic.group_announcements
+    FOR ALL TO educore_app
+    USING (tenant_id = app_private.current_tenant_id())
+    WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON academic.group_announcements;
+CREATE POLICY teacher_scope ON academic.group_announcements AS RESTRICTIVE
+    FOR ALL TO educore_app
+    USING (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM academic.groups g WHERE g.tenant_id = academic.group_announcements.tenant_id
+          AND g.id = academic.group_announcements.group_id AND g.teacher_id = app_private.current_user_id()
+    ))
+    WITH CHECK (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM academic.groups g WHERE g.tenant_id = academic.group_announcements.tenant_id
+          AND g.id = academic.group_announcements.group_id AND g.teacher_id = app_private.current_user_id()
+    ));
+
+ALTER TABLE academic.group_assignments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE academic.group_assignments FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation ON academic.group_assignments;
+CREATE POLICY tenant_isolation ON academic.group_assignments
+    FOR ALL TO educore_app
+    USING (tenant_id = app_private.current_tenant_id())
+    WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON academic.group_assignments;
+CREATE POLICY teacher_scope ON academic.group_assignments AS RESTRICTIVE
+    FOR ALL TO educore_app
+    USING (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM academic.groups g WHERE g.tenant_id = academic.group_assignments.tenant_id
+          AND g.id = academic.group_assignments.group_id AND g.teacher_id = app_private.current_user_id()
+    ))
+    WITH CHECK (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM academic.groups g WHERE g.tenant_id = academic.group_assignments.tenant_id
+          AND g.id = academic.group_assignments.group_id AND g.teacher_id = app_private.current_user_id()
+    ));
+
+ALTER TABLE academic.assignment_submissions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE academic.assignment_submissions FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation ON academic.assignment_submissions;
+CREATE POLICY tenant_isolation ON academic.assignment_submissions
+    FOR ALL TO educore_app
+    USING (tenant_id = app_private.current_tenant_id())
+    WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON academic.assignment_submissions;
+CREATE POLICY teacher_scope ON academic.assignment_submissions AS RESTRICTIVE
+    FOR ALL TO educore_app
+    USING (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM academic.group_assignments a
+        JOIN academic.groups g ON g.tenant_id = a.tenant_id AND g.id = a.group_id
+        WHERE a.tenant_id = academic.assignment_submissions.tenant_id
+          AND a.id = academic.assignment_submissions.assignment_id
+          AND g.teacher_id = app_private.current_user_id()
+    ))
+    WITH CHECK (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM academic.group_assignments a
+        JOIN academic.groups g ON g.tenant_id = a.tenant_id AND g.id = a.group_id
+        WHERE a.tenant_id = academic.assignment_submissions.tenant_id
+          AND a.id = academic.assignment_submissions.assignment_id
+          AND g.teacher_id = app_private.current_user_id()
+    ));
+
+ALTER TABLE academic.group_operational_signals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE academic.group_operational_signals FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation ON academic.group_operational_signals;
+CREATE POLICY tenant_isolation ON academic.group_operational_signals
+    FOR ALL TO educore_app
+    USING (tenant_id = app_private.current_tenant_id())
+    WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON academic.group_operational_signals;
+CREATE POLICY teacher_scope ON academic.group_operational_signals AS RESTRICTIVE
+    FOR ALL TO educore_app
+    USING (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM academic.groups g WHERE g.tenant_id = academic.group_operational_signals.tenant_id
+          AND g.id = academic.group_operational_signals.group_id AND g.teacher_id = app_private.current_user_id()
+    ))
+    WITH CHECK (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM academic.groups g WHERE g.tenant_id = academic.group_operational_signals.tenant_id
+          AND g.id = academic.group_operational_signals.group_id AND g.teacher_id = app_private.current_user_id()
+    ));
 
 ALTER TABLE attendance.attendance_records ENABLE ROW LEVEL SECURITY;
 ALTER TABLE attendance.attendance_records FORCE ROW LEVEL SECURITY;
@@ -133,6 +318,23 @@ CREATE POLICY tenant_isolation ON attendance.attendance_records
     FOR ALL TO educore_app
     USING (tenant_id = app_private.current_tenant_id())
     WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON attendance.attendance_records;
+CREATE POLICY teacher_scope ON attendance.attendance_records AS RESTRICTIVE
+    FOR ALL TO educore_app
+    USING (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM academic.class_sessions s
+        JOIN academic.groups g ON g.tenant_id = s.tenant_id AND g.id = s.group_id
+        WHERE s.tenant_id = attendance.attendance_records.tenant_id
+          AND s.id = attendance.attendance_records.class_session_id
+          AND g.teacher_id = app_private.current_user_id()
+    ))
+    WITH CHECK (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM academic.class_sessions s
+        JOIN academic.groups g ON g.tenant_id = s.tenant_id AND g.id = s.group_id
+        WHERE s.tenant_id = attendance.attendance_records.tenant_id
+          AND s.id = attendance.attendance_records.class_session_id
+          AND g.teacher_id = app_private.current_user_id()
+    ));
 
 ALTER TABLE exams.exams ENABLE ROW LEVEL SECURITY;
 ALTER TABLE exams.exams FORCE ROW LEVEL SECURITY;
@@ -141,6 +343,19 @@ CREATE POLICY tenant_isolation ON exams.exams
     FOR ALL TO educore_app
     USING (tenant_id = app_private.current_tenant_id())
     WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON exams.exams;
+CREATE POLICY teacher_scope ON exams.exams AS RESTRICTIVE
+    FOR ALL TO educore_app
+    USING (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM academic.groups g
+        WHERE g.tenant_id = exams.exams.tenant_id AND g.id = exams.exams.group_id
+          AND g.teacher_id = app_private.current_user_id()
+    ))
+    WITH CHECK (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM academic.groups g
+        WHERE g.tenant_id = exams.exams.tenant_id AND g.id = exams.exams.group_id
+          AND g.teacher_id = app_private.current_user_id()
+    ));
 
 ALTER TABLE exams.exam_questions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE exams.exam_questions FORCE ROW LEVEL SECURITY;
@@ -149,6 +364,21 @@ CREATE POLICY tenant_isolation ON exams.exam_questions
     FOR ALL TO educore_app
     USING (tenant_id = app_private.current_tenant_id())
     WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON exams.exam_questions;
+CREATE POLICY teacher_scope ON exams.exam_questions AS RESTRICTIVE
+    FOR ALL TO educore_app
+    USING (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM exams.exams e
+        JOIN academic.groups g ON g.tenant_id = e.tenant_id AND g.id = e.group_id
+        WHERE e.tenant_id = exams.exam_questions.tenant_id AND e.id = exams.exam_questions.exam_id
+          AND g.teacher_id = app_private.current_user_id()
+    ))
+    WITH CHECK (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM exams.exams e
+        JOIN academic.groups g ON g.tenant_id = e.tenant_id AND g.id = e.group_id
+        WHERE e.tenant_id = exams.exam_questions.tenant_id AND e.id = exams.exam_questions.exam_id
+          AND g.teacher_id = app_private.current_user_id()
+    ));
 
 ALTER TABLE exams.exam_marks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE exams.exam_marks FORCE ROW LEVEL SECURITY;
@@ -157,6 +387,44 @@ CREATE POLICY tenant_isolation ON exams.exam_marks
     FOR ALL TO educore_app
     USING (tenant_id = app_private.current_tenant_id())
     WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON exams.exam_marks;
+CREATE POLICY teacher_scope ON exams.exam_marks AS RESTRICTIVE
+    FOR ALL TO educore_app
+    USING (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM exams.exams e
+        JOIN academic.groups g ON g.tenant_id = e.tenant_id AND g.id = e.group_id
+        WHERE e.tenant_id = exams.exam_marks.tenant_id AND e.id = exams.exam_marks.exam_id
+          AND g.teacher_id = app_private.current_user_id()
+    ))
+    WITH CHECK (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM exams.exams e
+        JOIN academic.groups g ON g.tenant_id = e.tenant_id AND g.id = e.group_id
+        WHERE e.tenant_id = exams.exam_marks.tenant_id AND e.id = exams.exam_marks.exam_id
+          AND g.teacher_id = app_private.current_user_id()
+    ));
+
+ALTER TABLE exams.exam_submissions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE exams.exam_submissions FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation ON exams.exam_submissions;
+CREATE POLICY tenant_isolation ON exams.exam_submissions
+    FOR ALL TO educore_app
+    USING (tenant_id = app_private.current_tenant_id())
+    WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON exams.exam_submissions;
+CREATE POLICY teacher_scope ON exams.exam_submissions AS RESTRICTIVE
+    FOR ALL TO educore_app
+    USING (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM exams.exams e
+        JOIN academic.groups g ON g.tenant_id = e.tenant_id AND g.id = e.group_id
+        WHERE e.tenant_id = exams.exam_submissions.tenant_id AND e.id = exams.exam_submissions.exam_id
+          AND g.teacher_id = app_private.current_user_id()
+    ))
+    WITH CHECK (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM exams.exams e
+        JOIN academic.groups g ON g.tenant_id = e.tenant_id AND g.id = e.group_id
+        WHERE e.tenant_id = exams.exam_submissions.tenant_id AND e.id = exams.exam_submissions.exam_id
+          AND g.teacher_id = app_private.current_user_id()
+    ));
 
 ALTER TABLE finance.invoices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE finance.invoices FORCE ROW LEVEL SECURITY;
@@ -165,6 +433,9 @@ CREATE POLICY tenant_isolation ON finance.invoices
     FOR ALL TO educore_app
     USING (tenant_id = app_private.current_tenant_id())
     WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON finance.invoices;
+CREATE POLICY teacher_scope ON finance.invoices AS RESTRICTIVE
+    FOR ALL TO educore_app USING (NOT app_private.is_teacher()) WITH CHECK (NOT app_private.is_teacher());
 
 -- Scheduled paid_amount repair scans allocations across tenants while
 -- app.worker is set, then enqueues per-tenant repair jobs.
@@ -180,6 +451,9 @@ CREATE POLICY tenant_isolation ON finance.invoice_lines
     FOR ALL TO educore_app
     USING (tenant_id = app_private.current_tenant_id())
     WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON finance.invoice_lines;
+CREATE POLICY teacher_scope ON finance.invoice_lines AS RESTRICTIVE
+    FOR ALL TO educore_app USING (NOT app_private.is_teacher()) WITH CHECK (NOT app_private.is_teacher());
 
 ALTER TABLE finance.payments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE finance.payments FORCE ROW LEVEL SECURITY;
@@ -188,6 +462,9 @@ CREATE POLICY tenant_isolation ON finance.payments
     FOR ALL TO educore_app
     USING (tenant_id = app_private.current_tenant_id())
     WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON finance.payments;
+CREATE POLICY teacher_scope ON finance.payments AS RESTRICTIVE
+    FOR ALL TO educore_app USING (NOT app_private.is_teacher()) WITH CHECK (NOT app_private.is_teacher());
 DROP POLICY IF EXISTS worker_read ON finance.payments;
 CREATE POLICY worker_read ON finance.payments
     FOR SELECT TO educore_app
@@ -200,6 +477,9 @@ CREATE POLICY tenant_isolation ON finance.payment_allocations
     FOR ALL TO educore_app
     USING (tenant_id = app_private.current_tenant_id())
     WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON finance.payment_allocations;
+CREATE POLICY teacher_scope ON finance.payment_allocations AS RESTRICTIVE
+    FOR ALL TO educore_app USING (NOT app_private.is_teacher()) WITH CHECK (NOT app_private.is_teacher());
 DROP POLICY IF EXISTS worker_read ON finance.payment_allocations;
 CREATE POLICY worker_read ON finance.payment_allocations
     FOR SELECT TO educore_app
@@ -212,6 +492,9 @@ CREATE POLICY tenant_isolation ON finance.reversals
     FOR ALL TO educore_app
     USING (tenant_id = app_private.current_tenant_id())
     WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON finance.reversals;
+CREATE POLICY teacher_scope ON finance.reversals AS RESTRICTIVE
+    FOR ALL TO educore_app USING (NOT app_private.is_teacher()) WITH CHECK (NOT app_private.is_teacher());
 
 ALTER TABLE finance.reversal_allocations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE finance.reversal_allocations FORCE ROW LEVEL SECURITY;
@@ -220,6 +503,9 @@ CREATE POLICY tenant_isolation ON finance.reversal_allocations
     FOR ALL TO educore_app
     USING (tenant_id = app_private.current_tenant_id())
     WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON finance.reversal_allocations;
+CREATE POLICY teacher_scope ON finance.reversal_allocations AS RESTRICTIVE
+    FOR ALL TO educore_app USING (NOT app_private.is_teacher()) WITH CHECK (NOT app_private.is_teacher());
 
 ALTER TABLE finance.reconciliation_records ENABLE ROW LEVEL SECURITY;
 ALTER TABLE finance.reconciliation_records FORCE ROW LEVEL SECURITY;
@@ -228,6 +514,9 @@ CREATE POLICY tenant_isolation ON finance.reconciliation_records
     FOR ALL TO educore_app
     USING (tenant_id = app_private.current_tenant_id())
     WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON finance.reconciliation_records;
+CREATE POLICY teacher_scope ON finance.reconciliation_records AS RESTRICTIVE
+    FOR ALL TO educore_app USING (NOT app_private.is_teacher()) WITH CHECK (NOT app_private.is_teacher());
 
 ALTER TABLE finance.receipts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE finance.receipts FORCE ROW LEVEL SECURITY;
@@ -236,6 +525,9 @@ CREATE POLICY tenant_isolation ON finance.receipts
     FOR ALL TO educore_app
     USING (tenant_id = app_private.current_tenant_id())
     WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON finance.receipts;
+CREATE POLICY teacher_scope ON finance.receipts AS RESTRICTIVE
+    FOR ALL TO educore_app USING (NOT app_private.is_teacher()) WITH CHECK (NOT app_private.is_teacher());
 
 ALTER TABLE finance.expenses ENABLE ROW LEVEL SECURITY;
 ALTER TABLE finance.expenses FORCE ROW LEVEL SECURITY;
@@ -244,6 +536,9 @@ CREATE POLICY tenant_isolation ON finance.expenses
     FOR ALL TO educore_app
     USING (tenant_id = app_private.current_tenant_id())
     WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON finance.expenses;
+CREATE POLICY teacher_scope ON finance.expenses AS RESTRICTIVE
+    FOR ALL TO educore_app USING (NOT app_private.is_teacher()) WITH CHECK (NOT app_private.is_teacher());
 
 ALTER TABLE subscriptions.tenant_subscriptions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE subscriptions.tenant_subscriptions FORCE ROW LEVEL SECURITY;
@@ -252,6 +547,20 @@ CREATE POLICY tenant_isolation ON subscriptions.tenant_subscriptions
     FOR ALL TO educore_app
     USING (tenant_id = app_private.current_tenant_id())
     WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON subscriptions.tenant_subscriptions;
+DROP POLICY IF EXISTS teacher_read_quota ON subscriptions.tenant_subscriptions;
+DROP POLICY IF EXISTS teacher_no_write_sub ON subscriptions.tenant_subscriptions;
+DROP POLICY IF EXISTS teacher_no_upd_sub ON subscriptions.tenant_subscriptions;
+DROP POLICY IF EXISTS teacher_no_del_sub ON subscriptions.tenant_subscriptions;
+-- Teachers may read the subscription row so AI quota checks work; they still cannot change billing.
+CREATE POLICY teacher_read_quota ON subscriptions.tenant_subscriptions AS RESTRICTIVE
+    FOR SELECT TO educore_app USING (true);
+CREATE POLICY teacher_no_write_sub ON subscriptions.tenant_subscriptions AS RESTRICTIVE
+    FOR INSERT TO educore_app WITH CHECK (NOT app_private.is_teacher());
+CREATE POLICY teacher_no_upd_sub ON subscriptions.tenant_subscriptions AS RESTRICTIVE
+    FOR UPDATE TO educore_app USING (NOT app_private.is_teacher()) WITH CHECK (NOT app_private.is_teacher());
+CREATE POLICY teacher_no_del_sub ON subscriptions.tenant_subscriptions AS RESTRICTIVE
+    FOR DELETE TO educore_app USING (NOT app_private.is_teacher());
 
 ALTER TABLE subscriptions.invoices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE subscriptions.invoices FORCE ROW LEVEL SECURITY;
@@ -260,6 +569,9 @@ CREATE POLICY tenant_isolation ON subscriptions.invoices
     FOR ALL TO educore_app
     USING (tenant_id = app_private.current_tenant_id())
     WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON subscriptions.invoices;
+CREATE POLICY teacher_scope ON subscriptions.invoices AS RESTRICTIVE
+    FOR ALL TO educore_app USING (NOT app_private.is_teacher()) WITH CHECK (NOT app_private.is_teacher());
 
 ALTER TABLE notifications.notifications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE notifications.notifications FORCE ROW LEVEL SECURITY;
@@ -268,6 +580,23 @@ CREATE POLICY tenant_isolation ON notifications.notifications
     FOR ALL TO educore_app
     USING (tenant_id = app_private.current_tenant_id())
     WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON notifications.notifications;
+CREATE POLICY teacher_scope ON notifications.notifications AS RESTRICTIVE
+    FOR ALL TO educore_app
+    USING (NOT app_private.is_teacher() OR (student_id IS NOT NULL AND EXISTS (
+        SELECT 1 FROM academic.enrollments e JOIN academic.groups g
+          ON g.tenant_id = e.tenant_id AND g.id = e.group_id
+        WHERE e.tenant_id = notifications.notifications.tenant_id
+          AND e.student_id = notifications.notifications.student_id AND e.status = 'Active'
+          AND g.teacher_id = app_private.current_user_id()
+    )))
+    WITH CHECK (NOT app_private.is_teacher() OR (student_id IS NOT NULL AND EXISTS (
+        SELECT 1 FROM academic.enrollments e JOIN academic.groups g
+          ON g.tenant_id = e.tenant_id AND g.id = e.group_id
+        WHERE e.tenant_id = notifications.notifications.tenant_id
+          AND e.student_id = notifications.notifications.student_id AND e.status = 'Active'
+          AND g.teacher_id = app_private.current_user_id()
+    )));
 
 ALTER TABLE notifications.communication_preferences ENABLE ROW LEVEL SECURITY;
 ALTER TABLE notifications.communication_preferences FORCE ROW LEVEL SECURITY;
@@ -276,6 +605,23 @@ CREATE POLICY tenant_isolation ON notifications.communication_preferences
     FOR ALL TO educore_app
     USING (tenant_id = app_private.current_tenant_id())
     WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON notifications.communication_preferences;
+CREATE POLICY teacher_scope ON notifications.communication_preferences AS RESTRICTIVE
+    FOR ALL TO educore_app
+    USING (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM academic.enrollments e JOIN academic.groups g
+          ON g.tenant_id = e.tenant_id AND g.id = e.group_id
+        WHERE e.tenant_id = notifications.communication_preferences.tenant_id
+          AND e.student_id = notifications.communication_preferences.student_id AND e.status = 'Active'
+          AND g.teacher_id = app_private.current_user_id()
+    ))
+    WITH CHECK (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM academic.enrollments e JOIN academic.groups g
+          ON g.tenant_id = e.tenant_id AND g.id = e.group_id
+        WHERE e.tenant_id = notifications.communication_preferences.tenant_id
+          AND e.student_id = notifications.communication_preferences.student_id AND e.status = 'Active'
+          AND g.teacher_id = app_private.current_user_id()
+    ));
 
 ALTER TABLE learning.ai_jobs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE learning.ai_jobs FORCE ROW LEVEL SECURITY;
@@ -284,6 +630,21 @@ CREATE POLICY tenant_isolation ON learning.ai_jobs
     FOR ALL TO educore_app
     USING (tenant_id = app_private.current_tenant_id())
     WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON learning.ai_jobs;
+CREATE POLICY teacher_scope ON learning.ai_jobs AS RESTRICTIVE
+    FOR ALL TO educore_app
+    USING (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM academic.groups g
+        WHERE g.tenant_id = learning.ai_jobs.tenant_id
+          AND g.id = learning.ai_jobs.group_id
+          AND g.teacher_id = app_private.current_user_id()
+    ))
+    WITH CHECK (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM academic.groups g
+        WHERE g.tenant_id = learning.ai_jobs.tenant_id
+          AND g.id = learning.ai_jobs.group_id
+          AND g.teacher_id = app_private.current_user_id()
+    ));
 
 ALTER TABLE learning.video_assets ENABLE ROW LEVEL SECURITY;
 ALTER TABLE learning.video_assets FORCE ROW LEVEL SECURITY;
@@ -292,6 +653,21 @@ CREATE POLICY tenant_isolation ON learning.video_assets
     FOR ALL TO educore_app
     USING (tenant_id = app_private.current_tenant_id())
     WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON learning.video_assets;
+CREATE POLICY teacher_scope ON learning.video_assets AS RESTRICTIVE
+    FOR ALL TO educore_app
+    USING (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM academic.groups g
+        WHERE g.tenant_id = learning.video_assets.tenant_id
+          AND g.id = learning.video_assets.group_id
+          AND g.teacher_id = app_private.current_user_id()
+    ))
+    WITH CHECK (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM academic.groups g
+        WHERE g.tenant_id = learning.video_assets.tenant_id
+          AND g.id = learning.video_assets.group_id
+          AND g.teacher_id = app_private.current_user_id()
+    ));
 
 ALTER TABLE platform.file_objects ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform.file_objects FORCE ROW LEVEL SECURITY;
@@ -300,6 +676,21 @@ CREATE POLICY tenant_isolation ON platform.file_objects
     FOR ALL TO educore_app
     USING (tenant_id = app_private.current_tenant_id())
     WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON platform.file_objects;
+CREATE POLICY teacher_scope ON platform.file_objects AS RESTRICTIVE
+    FOR ALL TO educore_app
+    USING (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM academic.groups g
+        WHERE g.tenant_id = platform.file_objects.tenant_id
+          AND g.id = platform.file_objects.group_id
+          AND g.teacher_id = app_private.current_user_id()
+    ))
+    WITH CHECK (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM academic.groups g
+        WHERE g.tenant_id = platform.file_objects.tenant_id
+          AND g.id = platform.file_objects.group_id
+          AND g.teacher_id = app_private.current_user_id()
+    ));
 
 ALTER TABLE platform.idempotency_records ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform.idempotency_records FORCE ROW LEVEL SECURITY;
@@ -431,6 +822,23 @@ CREATE POLICY tenant_isolation ON exams.exam_print_assignments
     FOR ALL TO educore_app
     USING (tenant_id = app_private.current_tenant_id())
     WITH CHECK (tenant_id = app_private.current_tenant_id());
+DROP POLICY IF EXISTS teacher_scope ON exams.exam_print_assignments;
+CREATE POLICY teacher_scope ON exams.exam_print_assignments AS RESTRICTIVE
+    FOR ALL TO educore_app
+    USING (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM exams.exams e
+        JOIN academic.groups g ON g.tenant_id = e.tenant_id AND g.id = e.group_id
+        WHERE e.tenant_id = exams.exam_print_assignments.tenant_id
+          AND e.id = exams.exam_print_assignments.exam_id
+          AND g.teacher_id = app_private.current_user_id()
+    ))
+    WITH CHECK (NOT app_private.is_teacher() OR EXISTS (
+        SELECT 1 FROM exams.exams e
+        JOIN academic.groups g ON g.tenant_id = e.tenant_id AND g.id = e.group_id
+        WHERE e.tenant_id = exams.exam_print_assignments.tenant_id
+          AND e.id = exams.exam_print_assignments.exam_id
+          AND g.teacher_id = app_private.current_user_id()
+    ));
 
 DROP POLICY IF EXISTS print_token_lookup ON exams.exam_print_assignments;
 CREATE POLICY print_token_lookup ON exams.exam_print_assignments

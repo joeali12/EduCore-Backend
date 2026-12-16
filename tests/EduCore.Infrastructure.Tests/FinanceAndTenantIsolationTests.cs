@@ -1164,6 +1164,7 @@ public sealed class FinanceAndTenantIsolationTests(PostgresFixture postgres) : I
         public string Name => "test";
         public bool IsConfigured => false;
         public Task<AiExamResult> GenerateExamAsync(AiExamRequest request, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public Task<AiAskResult> AskAsync(AiAskRequest request, CancellationToken cancellationToken) => throw new NotImplementedException();
     }
 
     private sealed class NoopEmailProvider : IEmailProvider

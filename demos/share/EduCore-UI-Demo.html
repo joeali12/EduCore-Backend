@@ -1,0 +1,3481 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EduCore — بوابات الإدارة والمدرس والطالب</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&family=Rubik:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: { DEFAULT: '#2F6BFF', hover: '#1E58E6', light: '#EEF3FF', soft: '#F0F4FF' },
+            canvas: '#F5F7FB',
+            card: '#FFFFFF',
+            line: '#EAEFF7',
+            ink: '#111827',
+            mute: '#6B7280',
+          },
+          boxShadow: {
+            bento: '0 4px 24px -2px rgba(16,24,40,0.04), 0 2px 6px -1px rgba(16,24,40,0.02)',
+            'bento-sm': '0 2px 10px rgba(16,24,40,0.03)',
+          },
+          fontFamily: {
+            sans: ['Cairo', 'Rubik', 'sans-serif'],
+          },
+          borderRadius: { '3xl': '1.5rem', '4xl': '2rem' },
+        },
+      },
+    };
+  </script>
+  <style>
+:root {
+  --primary: #2f6bff;
+  --canvas: #f5f7fb;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body { font-family: Cairo, Rubik, sans-serif; background: var(--canvas); }
+
+.material-symbols-outlined {
+  font-variation-settings: "FILL" 0, "wght" 500, "GRAD" 0, "opsz" 20;
+  line-height: 1;
+  user-select: none;
+}
+
+.toast {
+  position: fixed;
+  top: 1.25rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 100;
+  background: #111827;
+  color: #fff;
+  padding: 0.75rem 1.25rem;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+  max-width: min(92vw, 28rem);
+  text-align: center;
+}
+
+.toast.ok { background: #0f766e; }
+.toast.warn { background: #b45309; }
+
+.exam-paper {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 1rem;
+  padding: 1.5rem;
+  box-shadow: inset 0 0 0 1px rgba(47, 107, 255, 0.04);
+}
+
+.qr-box {
+  width: 72px;
+  height: 72px;
+  background:
+    linear-gradient(#111 25%, transparent 25%) 0 0 / 12px 12px,
+    linear-gradient(#111 25%, transparent 25%) 6px 6px / 12px 12px,
+    #fff;
+  border: 2px solid #111;
+  border-radius: 8px;
+}
+
+.h-18 { height: 4.5rem; }
+
+.dropzone {
+  border: 2px dashed #c7d2fe;
+  background: #f8faff;
+  border-radius: 1.25rem;
+  padding: 1.5rem;
+  text-align: center;
+  transition: 0.15s ease;
+  cursor: pointer;
+}
+.dropzone.drag {
+  border-color: #2f6bff;
+  background: #eef3ff;
+}
+.word-paper {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 1rem;
+  min-height: 280px;
+  padding: 1.25rem 1.5rem;
+  box-shadow: inset 0 0 0 1px rgba(47, 107, 255, 0.04);
+  font-size: 0.95rem;
+  line-height: 1.85;
+  width: 100%;
+  outline: none;
+}
+.word-paper:focus {
+  border-color: #2f6bff;
+  box-shadow: 0 0 0 3px rgba(47, 107, 255, 0.12);
+}
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 999px; }
+
+@media (max-width: 900px) {
+  .shell-aside { position: fixed !important; transform: translateX(110%); }
+  .shell-aside.open { transform: translateX(0); }
+  .shell-main { margin-right: 0 !important; }
+}
+
+  </style>
+</head>
+<body class="bg-canvas text-ink antialiased">
+  <div id="toast" class="toast" hidden></div>
+  <div id="app"></div>
+  <script type="module">
+/** Seed + persistence for EduCore interactive prototype (v4). */
+
+export const STORE_KEY = "educore.workspace.v8";
+
+/** صلاحيات المدرس الافتراضية */
+export const DEFAULT_TEACHER_PERMS = {
+  content: true,
+  exams: true,
+  parents: true,
+  roster: true,
+};
+
+export const ACCOUNTS = [
+  { email: "teacher@educore.local", password: "Teacher123!", label: "مدير السنتر", hint: "مشرف على كل المدرسين والمحتوى والتحصيل" },
+  { email: "arabic@educore.local", password: "Arabic123!", label: "مدرس عربي", hint: "محتوى + كويزات + داشبورد نتائج مادته فقط" },
+  { email: "chem@educore.local", password: "Chem123!", label: "مدرس كيمياء", hint: "فيديوهات / مذكرات / امتحانات الكيمياء" },
+  { email: "secretary@educore.local", password: "Sec123!", label: "سكرتيرة", hint: "F6 تحصيل · يومية · رسائل غياب من تنبيهات المدرس" },
+  { email: "solo@educore.local", password: "Solo123!", label: "معلم مستقل", hint: "إدارة كاملة لمساحته كمدرس + أدمن" },
+  { email: "student@educore.local", password: "Student123!", label: "طالب", hint: "فيديوهات، امتحانات، إعلانات، مساعد مذاكرة" },
+];
+
+export function uid() {
+  return crypto.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+export function loadStore() {
+  try {
+    return JSON.parse(localStorage.getItem(STORE_KEY)) || null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveStore(s) {
+  localStorage.setItem(STORE_KEY, JSON.stringify(s));
+}
+
+export function seedStore() {
+  const gPhys = uid();
+  const gChem = uid();
+  const gArab = uid();
+  const gSolo = uid();
+
+  const ownerId = uid();
+  const secId = uid();
+  const arabId = uid();
+  const chemId = uid();
+  const soloId = uid();
+
+  const stYoussef = uid();
+  const stMalak = uid();
+  const stKarim = uid();
+  const stOmar = uid();
+  const stMariam = uid();
+  const stAhmed = uid();
+  const stLogin = uid(); // student account linked
+  const soloS1 = uid();
+  const soloS2 = uid();
+
+  const centerId = uid();
+  const soloTenant = uid();
+
+  const vidChem1 = uid();
+  const vidArab1 = uid();
+  const noteChem1 = uid();
+  const noteArab1 = uid();
+  const examChem = uid();
+  const examArab = uid();
+  const ann1 = uid();
+  const ann2 = uid();
+  const asg1 = uid();
+  const asg2 = uid();
+
+  const center = {
+    id: centerId,
+    kind: "center",
+    name: "سنتر الفاتح التعليمي",
+    setupDone: true,
+    workspaceType: "center",
+    users: [
+      { id: ownerId, role: "owner", name: "أ/ يوسف عبد المنعم", email: "teacher@educore.local", password: "Teacher123!" },
+      { id: secId, role: "secretary", name: "أ/ منى ناصر", email: "secretary@educore.local", password: "Sec123!" },
+      {
+        id: arabId,
+        role: "teacher",
+        name: "أ/ كمال الشيخ",
+        email: "arabic@educore.local",
+        password: "Arabic123!",
+        subject: "لغة عربية",
+        groupIds: [gArab],
+        perms: { ...DEFAULT_TEACHER_PERMS },
+      },
+      {
+        id: chemId,
+        role: "teacher",
+        name: "أ/ سامح نصر",
+        email: "chem@educore.local",
+        password: "Chem123!",
+        subject: "كيمياء",
+        groupIds: [gChem],
+        perms: { ...DEFAULT_TEACHER_PERMS, parents: false },
+      },
+      {
+        id: stLogin,
+        role: "student",
+        name: "يوسف أحمد عبد الرحمن",
+        email: "student@educore.local",
+        password: "Student123!",
+        studentId: stYoussef,
+      },
+    ],
+    staff: [
+      { id: ownerId, name: "أ/ يوسف عبد المنعم", title: "مدير السنتر", role: "owner", active: true },
+      { id: arabId, name: "أ/ كمال الشيخ", title: "مدرس لغة عربية", role: "teacher", active: true },
+      { id: chemId, name: "أ/ سامح نصر", title: "مدرس كيمياء", role: "teacher", active: true },
+      { id: secId, name: "أ/ منى ناصر", title: "سكرتيرة وخزينة", role: "secretary", active: true },
+    ],
+    groups: [
+      { id: gPhys, name: "فيزياء ٣ث — أ", subject: "فيزياء", teacherId: null, fee: 600, sessions: 12, schedule: { days: ["سبت", "ثلاثاء"], time: "17:00" } },
+      { id: gChem, name: "كيمياء ٣ث — أ", subject: "كيمياء", teacherId: chemId, fee: 550, sessions: 10, schedule: { days: ["أحد", "أربعاء"], time: "18:30" } },
+      { id: gArab, name: "عربي ٣ث — بلاغة", subject: "لغة عربية", teacherId: arabId, fee: 500, sessions: 10, schedule: { days: ["سبت", "اثنين", "أربعاء"], time: "18:00" } },
+    ],
+    students: [
+      { id: stYoussef, name: "يوسف أحمد عبد الرحمن", code: "2104", groupIds: [gChem, gArab], parent: "01023849201", feeDue: 250, paidMonths: ["سبتمبر"], userId: stLogin },
+      { id: stMalak, name: "ملك شريف الدسوقي", code: "1892", groupIds: [gChem], parent: "01187620345", feeDue: 380, paidMonths: [] },
+      { id: stKarim, name: "كريم ماجد السيد", code: "3315", groupIds: [gChem], parent: "01220001122", feeDue: 150, paidMonths: ["سبتمبر"] },
+      { id: stOmar, name: "عمر خالد المنياوي", code: "1088", groupIds: [gPhys], parent: "01002345678", feeDue: 600, paidMonths: [] },
+      { id: stMariam, name: "مريم إبراهيم سيد", code: "3041", groupIds: [gArab], parent: "01112223344", feeDue: 0, paidMonths: ["سبتمبر", "أكتوبر"] },
+      { id: stAhmed, name: "أحمد سمير حسن", code: "3177", groupIds: [gArab], parent: "01099887766", feeDue: 0, paidMonths: ["سبتمبر"] },
+    ],
+    attendance: {},
+    collectOrders: [
+      { id: uid(), studentId: stYoussef, amount: 250, note: "مذكرة + أكتوبر", by: "أ/ يوسف", status: "open", createdAt: Date.now() - 7e6 },
+    ],
+    payments: [
+      {
+        id: uid(),
+        studentId: stKarim,
+        amount: 150,
+        note: "تحصيل شهر أكتوبر",
+        at: Date.now() - 3600000,
+        by: "أ/ منى ناصر",
+        kind: "month",
+      },
+    ],
+    messages: [
+      {
+        id: uid(),
+        studentId: stKarim,
+        text: "تم سداد اشتراك شهر أكتوبر اليوم من خلال الاستقبال.",
+        at: Date.now() - 3600000,
+        by: "أ/ منى ناصر",
+        auto: true,
+      },
+    ],
+    parentAlerts: [
+      {
+        id: uid(),
+        studentId: stOmar,
+        type: "absence",
+        title: "غياب حصتين متتاليتين",
+        detail: "غاب عن حصة السبت وحصة النهاردة بدون إذن.",
+        fromTeacher: "أ/ حسام (فيزياء)",
+        status: "pending",
+        suggested: "نبلغ سيادتكم أن الطالب غاب حصتين متتاليتين. برجاء المتابعة.",
+      },
+      {
+        id: uid(),
+        studentId: stMariam,
+        type: "homework",
+        title: "واجب البلاغة ضعيف",
+        detail: "سلّمت الواجب ناقص مرتين هذا الأسبوع.",
+        fromTeacher: "أ/ كمال الشيخ (عربي)",
+        status: "pending",
+        suggested: "نحيطكم علمًا بملاحظة على واجب البلاغة — نرجو المتابعة المنزلية.",
+      },
+      {
+        id: uid(),
+        studentId: stMalak,
+        type: "exam",
+        title: "درجة كويز منخفضة",
+        detail: "كويز الاتزان: محتاجة مراجعة سريعة.",
+        fromTeacher: "أ/ سامح نصر (كيمياء)",
+        status: "pending",
+        suggested: "نتيجة الكويز الأخير تحتاج متابعة ومراجعة مع الطالبة.",
+      },
+    ],
+    videos: [
+      { id: vidChem1, title: "الاتزان الكيميائي — شرح هابر بوش", teacherId: chemId, groupIds: [gChem], duration: "18:40", desc: "شرح الباب + أمثلة محلولة", createdAt: Date.now() - 86400000 },
+      { id: vidArab1, title: "البلاغة — التشبيه والاستعارة", teacherId: arabId, groupIds: [gArab], duration: "22:10", desc: "مراجعة سريعة قبل الامتحان", createdAt: Date.now() - 43200000 },
+    ],
+    notes: [
+      { id: noteChem1, title: "مذكرة الاتزان PDF", teacherId: chemId, groupIds: [gChem], body: "ملخص لوشاتيليه + Kc + مسائل محلولة", createdAt: Date.now() - 90000000 },
+      { id: noteArab1, title: "كشكول بلاغة", teacherId: arabId, groupIds: [gArab], body: "تعريفات + تدريبات على الصور البيانية", createdAt: Date.now() - 80000000 },
+    ],
+    announcements: [
+      { id: ann1, title: "تأجيل حصة الكيمياء", body: "حصة السبت هتتقدم ساعة — الساعة ٥ م بدل ٤ م.", teacherId: chemId, groupIds: [gChem], createdAt: Date.now() - 3600000 },
+      { id: ann2, title: "مراجعة عربي مهمة", body: "مراجعة بلاغة الأحد قبل الامتحان الأسبوعي.", teacherId: arabId, groupIds: [gArab], createdAt: Date.now() - 7200000 },
+    ],
+    assignments: [
+      { id: asg1, type: "video", title: "اتفرج على فيديو هابر بوش", teacherId: chemId, groupIds: [gChem], refId: vidChem1, due: "2026-11-30" },
+      { id: asg2, type: "quiz", title: "كويز بلاغة قصير", teacherId: arabId, groupIds: [gArab], refId: examArab, due: "2026-11-29" },
+    ],
+    exams: [
+      {
+        id: examChem,
+        title: "كويز كيمياء — الاتزان",
+        teacherId: chemId,
+        groupIds: [gChem],
+        published: true,
+        questions: [
+          { q: "زيادة الضغط في هابر-بوش يزيح الاتزان نحو؟", options: ["النواتج", "المتفاعلات", "لا يتأثر", "الحفاز"], answer: 0 },
+          { q: "قيمة Kc تعتمد أساسًا على؟", options: ["الضغط", "التركيز الابتدائي", "درجة الحرارة", "الحجم"], answer: 2 },
+        ],
+      },
+      {
+        id: examArab,
+        title: "كويز عربي — التشبيه",
+        teacherId: arabId,
+        groupIds: [gArab],
+        published: true,
+        questions: [
+          { q: "التشبيه البليغ يحذف منه؟", options: ["المشبه", "وجه الشبه وأداة التشبيه", "المشبه به", "الجملة"], answer: 1 },
+          { q: "«العلم نور» نوعه؟", options: ["استعارة", "كناية", "تشبيه بليغ", "مجاز مرسل"], answer: 2 },
+        ],
+      },
+    ],
+    submissions: [
+      { id: uid(), examId: examChem, studentId: stMalak, score: 2, max: 2, at: Date.now() - 5000000, answers: [0, 2] },
+      // أغلب غلطوا في السؤال التاني (الإجابة الصحيحة index 2) — لتغذية تحليل الـ AI
+      { id: uid(), examId: examArab, studentId: stMariam, score: 1, max: 2, at: Date.now() - 4000000, answers: [1, 0] },
+      { id: uid(), examId: examArab, studentId: stYoussef, score: 1, max: 2, at: Date.now() - 3000000, answers: [1, 1] },
+      { id: uid(), examId: examArab, studentId: stAhmed, score: 1, max: 2, at: Date.now() - 2800000, answers: [1, 0] },
+    ],
+    progress: {
+      [stYoussef]: { watched: [vidChem1], readNotes: [noteChem1] },
+    },
+    aiChats: {},
+    examAbsences: [{ id: uid(), studentId: stOmar, exam: "فيزياء تراكمي", date: "2026-11-21" }],
+    signals: [
+      { id: uid(), type: "absence", studentId: stOmar, text: "غياب حصتين متتاليتين" },
+      { id: uid(), type: "fee", studentId: stYoussef, text: "مستحق مذكرة واشتراك" },
+    ],
+    aiDraftByTeacher: {},
+  };
+
+  const soloVid1 = uid();
+  const soloExam = uid();
+  const soloAsgVideo = uid();
+  const soloAsgQuiz = uid();
+
+  const solo = {
+    id: soloTenant,
+    kind: "solo",
+    name: "مساحة أ/ سارة — معلم مستقل",
+    setupDone: true,
+    workspaceType: "solo",
+    users: [
+      { id: soloId, role: "owner", name: "أ/ سارة محمود", email: "solo@educore.local", password: "Solo123!", subject: "رياضيات", groupIds: [gSolo] },
+    ],
+    staff: [{ id: soloId, name: "أ/ سارة محمود", title: "معلم مستقل", perms: "كل الصلاحيات", active: true }],
+    groups: [
+      {
+        id: gSolo,
+        name: "مجموعة ألف",
+        subject: "رياضيات",
+        teacherId: soloId,
+        fee: 400,
+        sessions: 8,
+        schedule: { days: ["سبت", "اثنين", "أربعاء"], time: "18:00" },
+      },
+    ],
+    students: [
+      { id: soloS1, name: "آدم كريم", code: "S-01", groupIds: [gSolo], parent: "01001112233", feeDue: 400, paidMonths: [] },
+      { id: soloS2, name: "ليان فادي", code: "S-02", groupIds: [gSolo], parent: "01113334455", feeDue: 0, paidMonths: ["نوفمبر"] },
+    ],
+    attendance: {},
+    collectOrders: [],
+    payments: [
+      { id: uid(), studentId: soloS2, amount: 400, note: "شهر نوفمبر", at: Date.now() - 5e6, by: "أ/ سارة محمود", kind: "month" },
+    ],
+    messages: [],
+    parentAlerts: [],
+    videos: [{ id: soloVid1, title: "مشتقات — الحصة ١", teacherId: soloId, groupIds: [gSolo], fileName: "derivatives-1.mp4", desc: "قواعد أساسية", createdAt: Date.now() - 20000000 }],
+    notes: [{ id: uid(), title: "ورقة مشتقات", teacherId: soloId, groupIds: [gSolo], body: "ملخص القواعد", createdAt: Date.now() - 15000000 }],
+    announcements: [{ id: uid(), title: "ميعاد الحصة ثابت", body: "سبت · اثنين · أربعاء الساعة ٦ م.", teacherId: soloId, groupIds: [gSolo], createdAt: Date.now() - 1000000 }],
+    assignments: [
+      { id: soloAsgVideo, type: "video", title: "اتفرج على حصة المشتقات", teacherId: soloId, groupIds: [gSolo], refId: soloVid1, due: "2026-11-30" },
+      { id: soloAsgQuiz, type: "quiz", title: "كويز بعد الفيديو", teacherId: soloId, groupIds: [gSolo], refId: soloExam, due: "2026-12-01" },
+    ],
+    exams: [
+      {
+        id: soloExam,
+        title: "كويز مشتقات سريع",
+        teacherId: soloId,
+        groupIds: [gSolo],
+        published: true,
+        videoId: soloVid1,
+        due: "2026-12-01",
+        questions: [
+          { q: "مشتقة x²؟", options: ["2x", "x", "2", "x²"], answer: 0 },
+          { q: "مشتقة ثابت؟", options: ["1", "الثابت نفسه", "0", "∞"], answer: 2 },
+        ],
+      },
+    ],
+    submissions: [{ id: uid(), examId: soloExam, studentId: soloS2, score: 2, max: 2, at: Date.now() - 2000000, answers: [0, 2] }],
+    progress: {
+      [soloS2]: { watched: [soloVid1], readNotes: [] },
+    },
+    aiChats: {},
+    examAbsences: [{ id: uid(), studentId: soloS1, exam: "كويز مشتقات سريع", date: "2026-11-27" }],
+    signals: [
+      { id: uid(), type: "absence", studentId: soloS1, text: "غاب عن حصتين متتاليتين" },
+      { id: uid(), type: "homework", studentId: soloS1, text: "ما سلّمش واجب المشتقات" },
+      { id: uid(), type: "watch", studentId: soloS1, text: "ما سمعش فيديو الحصة ١" },
+      { id: uid(), type: "fee", studentId: soloS1, text: "مستحق اشتراك نوفمبر" },
+    ],
+    aiDraftByTeacher: {},
+  };
+
+  return {
+    session: null,
+    route: "home",
+    examTab: "lab",
+    studentExamId: null,
+    aiInput: "",
+    tenants: { [centerId]: center, [soloTenant]: solo },
+  };
+}
+
+export function ensureStore() {
+  let store = loadStore();
+  if (!store?.tenants || !Object.keys(store.tenants).length) {
+    store = seedStore();
+    saveStore(store);
+  }
+  return store;
+}
+
+
+/**
+ * EduCore interactive prototype v4
+ * Portals: Admin (owner) · Teacher · Student · Secretary · Solo
+ * localStorage only — no backend.
+ */
+
+
+let store = ensureStore();
+if (!store.impersonateTeacherId) store.impersonateTeacherId = null;
+
+let ui = {
+  loginEmail: ACCOUNTS[0].email,
+  loginPassword: ACCOUNTS[0].password,
+  modal: null,
+  mobileNav: false,
+  quizAnswers: {},
+  aiDraftText: "",
+  examBuilder: null,
+  scheduleGroupId: null,
+  groupDetailId: null,
+  f6: { open: false, query: "", selectedId: null, step: "search" },
+};
+
+const WEEK_DAYS = ["سبت", "أحد", "اثنين", "ثلاثاء", "أربعاء", "خميس", "جمعة"];
+
+/* ───────── helpers ───────── */
+function persist() {
+  saveStore(store);
+}
+
+function toast(msg, kind = "ok") {
+  const el = document.getElementById("toast");
+  el.hidden = false;
+  el.className = `toast ${kind}`;
+  el.textContent = msg;
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => {
+    el.hidden = true;
+  }, 2600);
+}
+
+function session() {
+  return store.session;
+}
+function tenant() {
+  return session() ? store.tenants[session().tenantId] : null;
+}
+function user() {
+  const t = tenant();
+  return t?.users.find((u) => u.id === session().userId) || null;
+}
+function role() {
+  return user()?.role;
+}
+function isOwner() {
+  return role() === "owner";
+}
+function isTeacher() {
+  return role() === "teacher" || (isOwner() && tenant()?.kind === "solo");
+}
+function isPureTeacher() {
+  return role() === "teacher";
+}
+function isSecretary() {
+  return role() === "secretary";
+}
+function isStudent() {
+  return role() === "student";
+}
+function isSolo() {
+  return tenant()?.kind === "solo";
+}
+
+function teacherId() {
+  const u = user();
+  if (role() === "teacher") return u.id;
+  if (isOwner() && isSolo()) return u.id;
+  if (isOwner() && !isSolo() && store.impersonateTeacherId) return store.impersonateTeacherId;
+  return null;
+}
+
+function isImpersonatingTeacher() {
+  return isOwner() && !isSolo() && !!store.impersonateTeacherId;
+}
+
+function impersonatedTeacher() {
+  if (!store.impersonateTeacherId) return null;
+  return tenant()?.users.find((u) => u.id === store.impersonateTeacherId) || null;
+}
+
+function actingAsTeacherPortal() {
+  return isPureTeacher() || (isOwner() && isSolo()) || isImpersonatingTeacher();
+}
+
+function canUseF6Collect() {
+  return isSecretary() || (isOwner() && (isSolo() || !isSolo()));
+}
+
+function teacherPerms(u = user()) {
+  return { ...DEFAULT_TEACHER_PERMS, ...(u?.perms || {}) };
+}
+
+const PERM_LABELS = {
+  content: "رفع محتوى",
+  exams: "إنشاء امتحانات",
+  parents: "مراسلة أولياء الأمور",
+  roster: "جدول طلاب + أرقام أولياء",
+};
+
+function money(n) {
+  return `${Number(n).toLocaleString("ar-EG")} ج.م`;
+}
+function todayLabel() {
+  return new Intl.DateTimeFormat("ar-EG", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date());
+}
+function icon(name, cls = "text-[20px]") {
+  return `<span class="material-symbols-outlined ${cls}">${name}</span>`;
+}
+function groupById(id) {
+  return tenant()?.groups.find((g) => g.id === id);
+}
+function groupName(id) {
+  return groupById(id)?.name || "—";
+}
+function studentById(id) {
+  return tenant()?.students.find((s) => s.id === id);
+}
+function linkedStudent() {
+  const u = user();
+  return u?.studentId ? studentById(u.studentId) : null;
+}
+
+function myGroups() {
+  const t = tenant();
+  const tid = teacherId();
+  if (!tid) return t.groups;
+  return t.groups.filter((g) => g.teacherId === tid || user()?.groupIds?.includes(g.id));
+}
+
+function studentGroups(st) {
+  return (st?.groupIds || []).map(groupById).filter(Boolean);
+}
+
+function contentForStudent(list) {
+  const st = linkedStudent();
+  if (!st) return [];
+  const gset = new Set(st.groupIds || []);
+  return list.filter((item) => (item.groupIds || []).some((g) => gset.has(g)));
+}
+
+function teacherContent(list, tid = teacherId()) {
+  if (!tid) return list;
+  return list.filter((x) => x.teacherId === tid);
+}
+
+function myStudentsList() {
+  const gids = new Set(myGroups().map((g) => g.id));
+  return tenant().students.filter((s) => s.groupIds?.some((g) => gids.has(g)));
+}
+
+function teacherGroupNamesForStudent(st) {
+  const gids = new Set(myGroups().map((g) => g.id));
+  return (st.groupIds || []).filter((g) => gids.has(g)).map(groupName).join(" · ") || "—";
+}
+
+/** AI analytics: أي أسئلة أغلب الطلاب غلطوا فيها */
+function teacherAiInsights() {
+  const t = tenant();
+  const tid = teacherId();
+  const myExams = teacherContent(t.exams, tid);
+  const insights = [];
+  for (const exam of myExams) {
+    const subs = t.submissions.filter((s) => s.examId === exam.id && Array.isArray(s.answers));
+    if (subs.length < 2) continue;
+    (exam.questions || []).forEach((q, qi) => {
+      const wrong = subs.filter((s) => s.answers[qi] !== q.answer).length;
+      const rate = wrong / subs.length;
+      if (rate >= 0.5) {
+        insights.push({
+          examId: exam.id,
+          examTitle: exam.title,
+          qIndex: qi + 1,
+          qText: q.q,
+          wrong,
+          total: subs.length,
+          pct: Math.round(rate * 100),
+        });
+      }
+    });
+  }
+  return insights.sort((a, b) => b.pct - a.pct);
+}
+
+function questionsToWordBody(questions) {
+  const letters = ["أ", "ب", "ج", "د", "هـ"];
+  return (questions || [])
+    .map((q, i) => {
+      const opts = (q.options || []).map((o, j) => `   ${letters[j] || j + 1}) ${o}`).join("\n");
+      return `${i + 1}) ${q.q}\n${opts}`;
+    })
+    .join("\n\n");
+}
+
+function aiGenerateExamQuestions(subject = "") {
+  const sub = (subject || user()?.subject || "").toLowerCase();
+  if (sub.includes("عربي") || sub.includes("لغة")) {
+    return [
+      { q: "التشبيه البليغ يحذف منه؟", options: ["المشبه فقط", "وجه الشبه وأداة التشبيه", "المشبه به", "الجملة كاملة"], answer: 1 },
+      { q: "«العلم نور» نوع الصورة؟", options: ["استعارة", "كناية", "تشبيه بليغ", "مجاز مرسل"], answer: 2 },
+      { q: "الكناية عن صفة تكون؟", options: ["تصريح بالصفة", "ذكر لازم الصفة", "حذف المشبه", "استعارة تصريحية"], answer: 1 },
+    ];
+  }
+  if (sub.includes("كيمياء")) {
+    return [
+      { q: "وحدة قياس التركيز المولاري؟", options: ["mol/L", "g/mol", "atm", "K"], answer: 0 },
+      { q: "عند زيادة درجة الحرارة لـ Kc؟", options: ["لا تتأثر", "قد تتغير حسب التفاعل", "تنقص دائمًا", "تثبت عند الصفر"], answer: 1 },
+    ];
+  }
+  return [
+    { q: "سؤال مراجعة ١ — أكمل المفهوم الأساسي للدرس", options: ["خيار أ", "خيار ب", "خيار ج", "خيار د"], answer: 0 },
+    { q: "سؤال مراجعة ٢ — طبّق الفكرة على مثال", options: ["خيار أ", "خيار ب", "خيار ج", "خيار د"], answer: 2 },
+  ];
+}
+
+function formatSchedule(g) {
+  const days = g?.schedule?.days || [];
+  if (!days.length) return "مفيش مواعيد محددة";
+  return `${days.join(" · ")} · الساعة ${g.schedule.time || "—"}`;
+}
+
+function canEditSchedules() {
+  // المعلم المستقل أو أدمن السنتر — مش مدرس السنتر التابع
+  return isOwner();
+}
+
+function scheduleDayChips(selected = [], inputName = "days") {
+  const set = new Set(selected);
+  return `<div class="flex flex-wrap gap-2">${WEEK_DAYS.map(
+    (d) => `<label class="inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl border text-xs font-bold cursor-pointer transition ${set.has(d) ? "bg-primary-soft border-primary/30 text-primary" : "bg-canvas border-line text-mute"}">
+      <input type="checkbox" name="${inputName}" value="${d}" class="accent-[#2F6BFF]" ${set.has(d) ? "checked" : ""} />
+      ${d}
+    </label>`
+  ).join("")}</div>`;
+}
+
+function readScheduleFromForm(fd) {
+  const days = fd.getAll("days").map(String).filter(Boolean);
+  const time = String(fd.get("time") || "").trim();
+  return { days, time: time || "18:00" };
+}
+
+/** إشارات متابعة الطلاب: غياب / واجب / مشاهدة / مستحق */
+function studentCareBoard() {
+  const t = tenant();
+  const students = isSolo() || isPureTeacher() ? myStudentsList() : t.students;
+  const tid = teacherId();
+  const myVids = tid ? teacherContent(t.videos, tid) : t.videos;
+  const myAsg = tid ? teacherContent(t.assignments, tid) : t.assignments;
+  const myExams = tid ? teacherContent(t.exams, tid) : t.exams;
+  const items = [];
+
+  for (const st of students) {
+    const prog = t.progress[st.id] || { watched: [], readNotes: [] };
+    for (const sig of t.signals || []) {
+      if (sig.studentId !== st.id) continue;
+      items.push({ studentId: st.id, name: st.name, kind: sig.type, text: sig.text, tone: sig.type === "fee" ? "amber" : "rose" });
+    }
+    for (const abs of t.examAbsences || []) {
+      if (abs.studentId !== st.id) continue;
+      items.push({ studentId: st.id, name: st.name, kind: "absence", text: `غاب عن امتحان: ${abs.exam}`, tone: "rose" });
+    }
+    for (const v of myVids) {
+      if (!(v.groupIds || []).some((g) => st.groupIds?.includes(g))) continue;
+      if (!prog.watched?.includes(v.id)) {
+        items.push({ studentId: st.id, name: st.name, kind: "watch", text: `ما سمعش: ${v.title}`, tone: "amber" });
+      }
+    }
+    for (const a of myAsg) {
+      if (!(a.groupIds || []).some((g) => st.groupIds?.includes(g))) continue;
+      if (a.type === "quiz") {
+        const done = t.submissions.some((s) => s.examId === a.refId && s.studentId === st.id);
+        if (!done) items.push({ studentId: st.id, name: st.name, kind: "homework", text: `ما حلّش: ${a.title}`, tone: "rose" });
+      } else if (a.type === "video") {
+        if (!prog.watched?.includes(a.refId)) {
+          items.push({ studentId: st.id, name: st.name, kind: "homework", text: `ما خلّصش واجب: ${a.title}`, tone: "rose" });
+        }
+      } else if (a.type === "photo") {
+        const done = (t.progress[st.id]?.photoDone || []).includes(a.id);
+        if (!done) items.push({ studentId: st.id, name: st.name, kind: "homework", text: `ما سلّمش صورة واجب: ${a.title}`, tone: "rose" });
+      }
+    }
+    if (st.feeDue > 0 && (isSolo() || isOwner())) {
+      items.push({ studentId: st.id, name: st.name, kind: "fee", text: `مستحق ${money(st.feeDue)}`, tone: "amber" });
+    }
+    for (const e of myExams) {
+      if (!(e.groupIds || []).some((g) => st.groupIds?.includes(g))) continue;
+      if (!e.published) continue;
+      const sub = t.submissions.find((s) => s.examId === e.id && s.studentId === st.id);
+      if (!sub) items.push({ studentId: st.id, name: st.name, kind: "quiz", text: `ما امتحنش: ${e.title}`, tone: "rose" });
+    }
+  }
+
+  // dedupe by student+text
+  const seen = new Set();
+  return items.filter((x) => {
+    const k = `${x.studentId}|${x.text}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
+function openExamBuilder(opts = {}) {
+  const qs = opts.questions || [];
+  ui.examBuilder = {
+    title: opts.title || "",
+    groupId: opts.groupId || myGroups()[0]?.id || "",
+    due: opts.due || "",
+    videoId: opts.videoId || "",
+    body: opts.body || (qs.length ? questionsToWordBody(qs) : ""),
+    questions: qs,
+    source: opts.source || "manual",
+    editId: opts.editId || null,
+  };
+  store.route = "exam-builder";
+  persist();
+  render();
+}
+
+function btn(label, attrs = {}, variant = "primary") {
+  const base = "inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-2xl text-sm font-bold transition disabled:opacity-50";
+  const styles = {
+    primary: "bg-primary hover:bg-primary-hover text-white shadow-md shadow-primary/20",
+    soft: "bg-primary-soft text-primary hover:bg-primary-light border border-primary/15",
+    ghost: "bg-white border border-line text-ink hover:bg-gray-50 shadow-bento-sm",
+    danger: "bg-rose-50 text-rose-700 border border-rose-100 hover:bg-rose-100",
+  };
+  const type = attrs.type || "button";
+  const rest = { ...attrs };
+  delete rest.type;
+  const extra = Object.entries(rest)
+    .map(([k, v]) => `${k}="${String(v).replaceAll('"', "&quot;")}"`)
+    .join(" ");
+  return `<button type="${type}" class="${base} ${styles[variant] || styles.primary}" ${extra}>${label}</button>`;
+}
+
+function kpi(title, value, sub, ic, tone = "blue") {
+  const tones = {
+    blue: "bg-blue-50 text-primary border-blue-100",
+    rose: "bg-rose-50 text-rose-600 border-rose-100",
+    amber: "bg-amber-50 text-amber-600 border-amber-100",
+    green: "bg-emerald-50 text-emerald-600 border-emerald-100",
+  };
+  return `<div class="bg-white p-5 rounded-3xl border border-line shadow-bento flex flex-col gap-2">
+    <div class="flex items-center justify-between"><span class="text-xs font-semibold text-mute">${title}</span>
+    <span class="w-10 h-10 rounded-2xl border flex items-center justify-center ${tones[tone]}">${icon(ic, "text-[22px]")}</span></div>
+    <div class="text-3xl font-extrabold tracking-tight">${value}</div>
+    <div class="text-xs text-mute">${sub}</div></div>`;
+}
+
+function modal(title, body) {
+  return `<div class="fixed inset-0 z-[80] bg-black/30 flex items-center justify-center p-4" data-action="close-modal-backdrop">
+    <div class="bg-white rounded-3xl border border-line shadow-bento w-full max-w-lg p-6" onclick="event.stopPropagation()">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="font-extrabold text-lg">${title}</h3>
+        <button data-action="close-modal" class="w-8 h-8 rounded-xl hover:bg-canvas flex items-center justify-center">${icon("close")}</button>
+      </div>${body}</div></div>`;
+}
+
+function ensureFieldStyle() {
+  if (document.getElementById("field-style")) return;
+  const st = document.createElement("style");
+  st.id = "field-style";
+  st.textContent = `.field{width:100%;border-radius:1rem;border:1px solid #EAEFF7;background:#F5F7FB;padding:.75rem 1rem;font-size:.875rem;font-weight:600;outline:none}.field:focus{border-color:#2F6BFF;box-shadow:0 0 0 3px rgba(47,107,255,.12)}`;
+  document.head.appendChild(st);
+}
+
+/* ───────── nav by role ───────── */
+function navItems() {
+  if (isStudent()) {
+    return [
+      { id: "home", icon: "home", label: "الرئيسية" },
+      { id: "videos", icon: "play_circle", label: "الفيديوهات" },
+      { id: "notes", icon: "menu_book", label: "المذكرات" },
+      { id: "exams", icon: "quiz", label: "الامتحانات" },
+      { id: "announce", icon: "campaign", label: "الإعلانات" },
+      { id: "ai", icon: "smart_toy", label: "مساعد المذاكرة" },
+    ];
+  }
+  if (isSecretary()) {
+    return [
+      { id: "collect", icon: "payments", label: "تحصيل بأمر" },
+      { id: "journal", icon: "menu_book", label: "يومية النهاردة" },
+      { id: "parents", icon: "phone_in_talk", label: "رسائل أولياء" },
+    ];
+  }
+  if (actingAsTeacherPortal()) {
+    return [
+      { id: "home", icon: "dashboard", label: "داشبورد المدرس" },
+      { id: "content", icon: "cloud_upload", label: "رفع محتوى" },
+      { id: "announce", icon: "campaign", label: "إعلانات المجموعة" },
+      { id: "assign", icon: "task", label: "واجبات وكويزات" },
+      { id: "exams", icon: "quiz", label: "امتحانات ونتائج" },
+      { id: "groups", icon: "groups", label: "المجموعات والطلاب" },
+      ...(isOwner() && isSolo()
+        ? [{ id: "collect", icon: "payments", label: "التحصيل" }]
+        : []),
+    ];
+  }
+  // Admin / center owner
+  return [
+    { id: "home", icon: "calendar_today", label: "يوم المدير" },
+    { id: "supervise", icon: "monitoring", label: "إشراف المدرسين" },
+    { id: "groups", icon: "groups", label: "المجموعات والطلاب" },
+    { id: "collect", icon: "payments", label: "التحصيل" },
+    { id: "staff", icon: "badge", label: "المعلمون والصلاحيات" },
+  ];
+}
+
+function shell(content, titleHint = "") {
+  const u = user();
+  const t = tenant();
+  const route = store.route;
+  const asTe = impersonatedTeacher();
+  const portal = isStudent()
+    ? "بوابة الطالب"
+    : isSecretary()
+      ? "الاستقبال"
+      : isImpersonatingTeacher()
+        ? `إدارة كمدرس · ${asTe?.subject || ""}`
+        : isPureTeacher()
+          ? `مدرس ${u.subject || ""}`
+          : isSolo()
+            ? "معلم مستقل"
+            : "إدارة السنتر";
+
+  const items = navItems()
+    .map((n) => {
+      const active = route === n.id;
+      return `<button data-nav="${n.id}" class="flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-semibold transition w-full text-right
+        ${active ? "bg-gradient-to-r from-primary to-[#3A75FF] text-white shadow-md shadow-primary/25" : "text-[#4A5568] hover:bg-[#F0F4FF] hover:text-primary"}">
+        ${icon(n.icon, active ? "text-white text-[20px]" : "text-[#8E95A5] text-[20px]")}<span>${n.label}</span></button>`;
+    })
+    .join("");
+
+  const impersonateBanner = isImpersonatingTeacher()
+    ? `<div class="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div class="text-sm font-bold text-amber-900">بتدير مساحة ${asTe?.name || "المدرس"} — أي تعديل هيتحسب على حسابه</div>
+        ${btn("رجوع لإدارة السنتر", { "data-action": "stop-impersonate" }, "ghost")}
+      </div>`
+    : "";
+
+  return `<div class="min-h-screen flex">
+    <aside class="shell-aside fixed right-0 top-0 h-full w-72 bg-white border-l border-line z-50 flex flex-col p-5 ${ui.mobileNav ? "open" : ""}">
+      <div class="px-2 pt-2 pb-5 flex items-center gap-3">
+        <div class="w-11 h-11 rounded-2xl bg-gradient-to-tr from-primary to-[#4982FF] text-white font-extrabold flex items-center justify-center shadow-sm shadow-primary/25">EC</div>
+        <div><div class="font-extrabold text-lg leading-tight">EduCore</div><div class="text-xs text-mute">${t.name}</div></div>
+      </div>
+      <div class="mb-3 px-3 py-2 rounded-2xl bg-primary-soft border border-primary/15 text-xs font-bold text-primary">${portal}${titleHint ? ` · ${titleHint}` : ""}</div>
+      <nav class="flex flex-col gap-1.5 flex-1 overflow-y-auto">${items}</nav>
+      <div class="pt-4 border-t border-line">
+        <div class="flex items-center justify-between p-2.5 rounded-2xl bg-canvas border border-line">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-9 h-9 rounded-full bg-primary/10 text-primary flex items-center justify-center">${icon("person")}</div>
+            <div class="min-w-0"><div class="text-xs font-bold truncate">${u.name}</div><div class="text-[11px] text-mute">${portal}</div></div>
+          </div>
+          <button data-action="logout" title="خروج" class="w-8 h-8 rounded-xl text-mute hover:text-rose-500 hover:bg-rose-50 flex items-center justify-center">${icon("logout", "text-[19px]")}</button>
+        </div>
+      </div>
+    </aside>
+    <div class="shell-main mr-0 md:mr-72 flex-1 flex flex-col min-w-0">
+      <header class="sticky top-0 z-40 h-16 md:h-18 bg-canvas/85 backdrop-blur px-4 md:px-8 flex items-center justify-between border-b border-line/60 gap-3">
+        <div class="flex items-center gap-2">
+          <button data-action="toggle-nav" class="md:hidden w-10 h-10 rounded-xl bg-white border border-line flex items-center justify-center">${icon("menu")}</button>
+          <div class="text-xs font-semibold text-mute hidden sm:block">${todayLabel()}</div>
+        </div>
+        <div class="flex items-center gap-2">
+          ${btn(`${icon("restart_alt", "text-[18px]")} تصفير الديمو`, { "data-action": "reset" }, "ghost")}
+        </div>
+      </header>
+      <main class="px-4 md:px-8 py-6 max-w-7xl w-full">${impersonateBanner}${content}</main>
+    </div>
+  </div>${ui.modal || ""}${ui.f6?.open && canUseF6Collect() && !isSecretary() ? renderF6Panel() : ""}`;
+}
+
+/* ───────── LOGIN ───────── */
+function renderLogin() {
+  const cards = ACCOUNTS.map(
+    (a) => `<button data-action="fill-account" data-email="${a.email}" data-password="${a.password}"
+      class="text-right p-4 rounded-2xl border border-line bg-white hover:border-primary/40 hover:bg-primary-soft transition shadow-bento-sm">
+      <div class="font-bold text-sm">${a.label}</div>
+      <div class="text-xs text-mute mt-1">${a.hint}</div>
+      <div class="text-[11px] text-primary mt-2 font-semibold" dir="ltr">${a.email}</div></button>`
+  ).join("");
+
+  return `<div class="min-h-screen flex items-center justify-center p-4 relative overflow-hidden">
+    <div class="absolute inset-0 opacity-[0.35]" style="background-image:radial-gradient(#2F6BFF 1px, transparent 1px);background-size:22px 22px"></div>
+    <div class="relative w-full max-w-lg bg-white rounded-3xl border border-line shadow-bento p-7 md:p-8">
+      <div class="flex flex-col items-center gap-3 mb-6 text-center">
+        <div class="w-14 h-14 rounded-2xl bg-gradient-to-tr from-primary to-[#4982FF] text-white font-extrabold text-xl flex items-center justify-center shadow-md shadow-primary/30">EC</div>
+        <div class="text-2xl font-extrabold">EduCore</div>
+        <p class="text-sm text-mute leading-relaxed">بوابات منفصلة: إدارة السنتر · المدرس · الطالب · السكرتيرة</p>
+      </div>
+      <form data-form="login" class="flex flex-col gap-4">
+        <label class="flex flex-col gap-1.5 text-sm font-semibold">البريد / يوزرنيم
+          <input name="email" value="${ui.loginEmail}" class="field" dir="ltr" /></label>
+        <label class="flex flex-col gap-1.5 text-sm font-semibold">كلمة المرور
+          <input name="password" type="password" value="${ui.loginPassword}" class="field" dir="ltr" /></label>
+        <button type="submit" class="w-full py-3 rounded-2xl text-sm font-bold bg-primary hover:bg-primary-hover text-white shadow-md shadow-primary/25">دخول</button>
+      </form>
+      <div class="mt-6 grid sm:grid-cols-2 gap-2">
+        <div class="sm:col-span-2 text-xs font-bold text-mute mb-1">حسابات تجريبية</div>
+        ${cards}
+      </div>
+    </div></div>`;
+}
+
+/* ───────── ADMIN HOME ───────── */
+function renderAdminHome() {
+  const t = tenant();
+  const teachers = t.users.filter((u) => u.role === "teacher");
+  const due = t.students.filter((s) => s.feeDue > 0).reduce((a, s) => a + s.feeDue, 0);
+  const signals = t.signals
+    .map((sig) => {
+      const st = studentById(sig.studentId);
+      if (!st) return "";
+      const badge = sig.type === "fee" ? "bg-amber-50 text-amber-700 border-amber-200" : "bg-rose-50 text-rose-700 border-rose-200";
+      return `<div class="bg-white rounded-3xl p-5 border border-line shadow-bento flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div><span class="inline-flex px-2.5 py-0.5 rounded-full border text-xs font-semibold ${badge}">${sig.text}</span>
+        <h3 class="font-bold mt-2">${st.name}</h3>
+        <p class="text-sm text-mute">${(st.groupIds || []).map(groupName).join(" · ")}</p></div>
+        <div class="flex gap-2">${btn("رسالة عاجلة", { "data-action": "msg-parent", "data-id": st.id }, "ghost")}
+        ${sig.type === "fee" ? btn("أمر تحصيل", { "data-action": "order-for", "data-id": st.id }) : ""}</div></div>`;
+    })
+    .join("");
+
+  return shell(`
+    <div class="bg-white rounded-3xl p-6 border border-line shadow-bento mb-6">
+      <div class="text-xs font-semibold text-primary bg-primary-soft inline-flex px-2.5 py-0.5 rounded-full border border-primary/15">مشرف السنتر</div>
+      <h1 class="text-2xl md:text-3xl font-extrabold mt-2">صباح الخير ${user().name.split(" ").slice(0, 2).join(" ")}</h1>
+      <p class="text-sm text-mute mt-1">نظرة إشرافية على المدرسين والمحتوى والتحصيل — من غير ما تتدخل في تفاصيل مادة كل مدرس.</p>
+    </div>
+    <section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
+      ${kpi("المدرسون", teachers.length, "حسابات نشطة", "badge")}
+      ${kpi("الطلاب", t.students.length, `${t.groups.length} مجموعات`, "school")}
+      ${kpi("محتوى مرفوع", t.videos.length + t.notes.length, `${t.exams.filter((e) => e.published).length} امتحان منشور`, "cloud_done")}
+      ${kpi("مستحقات", money(due), "جاهزة للتحصيل", "payments", "amber")}
+    </section>
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6">
+      <div class="bg-white rounded-3xl border border-line shadow-bento p-5">
+        <h2 class="font-extrabold mb-3">نشاط المدرسين</h2>
+        ${teachers
+          .map((te) => {
+            const vids = t.videos.filter((v) => v.teacherId === te.id).length;
+            const exams = t.exams.filter((e) => e.teacherId === te.id).length;
+            const subs = t.submissions.filter((s) => t.exams.find((e) => e.id === s.examId && e.teacherId === te.id)).length;
+            return `<div class="flex items-center justify-between gap-2 py-3 border-t border-line first:border-0">
+              <div><div class="font-bold">${te.name}</div><div class="text-xs text-mute">${te.subject} · ${vids} فيديو · ${exams} امتحان · ${subs} تسليم</div></div>
+              ${btn("مساحته", { "data-action": "impersonate-teacher", "data-id": te.id }, "soft")}</div>`;
+          })
+          .join("")}
+        <div class="mt-3 flex flex-wrap gap-2">${btn("إشراف وإضافة مدرسين", { "data-nav": "supervise" }, "soft")}${btn("الصلاحيات", { "data-nav": "staff" }, "ghost")}</div>
+      </div>
+      <div class="bg-white rounded-3xl border border-line shadow-bento p-5">
+        <h2 class="font-extrabold mb-3">آخر الإعلانات</h2>
+        ${t.announcements
+          .slice()
+          .sort((a, b) => b.createdAt - a.createdAt)
+          .slice(0, 4)
+          .map((a) => {
+            const te = t.users.find((u) => u.id === a.teacherId);
+            return `<div class="py-3 border-t border-line first:border-0"><div class="font-bold text-sm">${a.title}</div>
+              <div class="text-xs text-mute mt-1">${te?.name || "—"} · ${a.body}</div></div>`;
+          })
+          .join("")}
+      </div>
+    </div>
+    <h2 class="font-extrabold mb-3">إشارات تشغيلية</h2>
+    <div class="flex flex-col gap-3">${signals || `<div class="bg-white rounded-3xl p-6 border border-line text-mute text-sm">مفيش إشارات.</div>`}</div>
+  `);
+}
+
+function renderSupervise() {
+  const t = tenant();
+  const teachers = t.users.filter((u) => u.role === "teacher");
+  const cards = teachers
+    .map((te) => {
+      const myExams = t.exams.filter((e) => e.teacherId === te.id);
+      const subs = t.submissions.filter((s) => myExams.some((e) => e.id === s.examId));
+      const avg = subs.length ? (subs.reduce((a, s) => a + s.score / s.max, 0) / subs.length) * 100 : 0;
+      const p = teacherPerms(te);
+      const permBits = Object.entries(PERM_LABELS)
+        .filter(([k]) => p[k])
+        .map(([, lab]) => lab)
+        .join(" · ");
+      return `<div class="bg-white rounded-3xl border border-line shadow-bento p-6">
+        <div class="flex items-center gap-3 mb-4">
+          <div class="w-12 h-12 rounded-2xl bg-primary-soft text-primary font-extrabold flex items-center justify-center">${te.subject?.[0] || "م"}</div>
+          <div><div class="font-extrabold">${te.name}</div><div class="text-xs text-mute">${te.subject} · ${(te.groupIds || []).map(groupName).join("، ") || "بدون مجموعة"}</div></div>
+        </div>
+        <div class="grid grid-cols-3 gap-2 text-center mb-4">
+          <div class="bg-canvas rounded-2xl p-3 border border-line"><div class="text-lg font-extrabold">${t.videos.filter((v) => v.teacherId === te.id).length}</div><div class="text-[11px] text-mute">فيديو</div></div>
+          <div class="bg-canvas rounded-2xl p-3 border border-line"><div class="text-lg font-extrabold">${myExams.length}</div><div class="text-[11px] text-mute">امتحان</div></div>
+          <div class="bg-canvas rounded-2xl p-3 border border-line"><div class="text-lg font-extrabold">${avg ? avg.toFixed(0) + "%" : "—"}</div><div class="text-[11px] text-mute">متوسط</div></div>
+        </div>
+        <div class="text-[11px] text-mute mb-3 leading-5">${permBits || "مفيش صلاحيات مفعّلة"}</div>
+        <div class="flex flex-wrap gap-2 mb-3">
+          ${btn(`${icon("login")} ادخل مساحته`, { "data-action": "impersonate-teacher", "data-id": te.id })}
+          ${btn("صلاحيات", { "data-nav": "staff" }, "ghost")}
+          ${btn("إلغاء المدرس", { "data-action": "remove-teacher", "data-id": te.id }, "danger")}
+        </div>
+        <ul class="text-sm space-y-1">${myExams
+          .map((e) => {
+            const n = subs.filter((s) => s.examId === e.id).length;
+            return `<li class="flex justify-between border-t border-line py-2"><span>${e.title}</span><span class="text-mute">${n} طالب</span></li>`;
+          })
+          .join("") || `<li class="text-xs text-mute">لسه مفيش امتحانات.</li>`}</ul>
+      </div>`;
+    })
+    .join("");
+
+  return shell(`
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-6">
+      <div>
+        <h1 class="text-2xl font-extrabold">إشراف المدرسين</h1>
+        <p class="text-sm text-mute">أضف / ألغِ مدرس، أو ادخل مساحته و هندل الدنيا من خلاله</p>
+      </div>
+      ${btn(`${icon("person_add")} إضافة مدرس`, { "data-action": "open-add-teacher" })}
+    </div>
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">${cards || `<div class="bg-white rounded-3xl p-6 border border-line text-mute text-sm">مفيش مدرسين — أضف أول مدرس.</div>`}</div>
+    ${
+      ui.modal === "add-teacher"
+        ? modal(
+            "إضافة مدرس",
+            `<form data-form="add-teacher" class="flex flex-col gap-3">
+          <input name="name" required class="field" placeholder="اسم المدرس" />
+          <input name="subject" required class="field" placeholder="المادة" />
+          <input name="email" required class="field" placeholder="إيميل الدخول" dir="ltr" />
+          <input name="password" class="field" placeholder="باسورد (افتراضي Teacher123!)" dir="ltr" />
+          <div class="text-xs font-bold text-mute">صلاحيات أولية</div>
+          ${Object.entries(PERM_LABELS)
+            .map(
+              ([k, lab]) => `<label class="flex items-center gap-2 text-sm font-semibold">
+              <input type="checkbox" name="perm_${k}" value="1" class="accent-[#2F6BFF]" checked /> ${lab}
+            </label>`
+            )
+            .join("")}
+          <div class="flex gap-2 justify-end">${btn("إلغاء", { "data-action": "close-modal" }, "ghost")}${btn("حفظ", { type: "submit" })}</div>
+        </form>`
+          )
+        : ""
+    }
+  `);
+}
+
+/* ───────── TEACHER ───────── */
+function renderInsightCards(insights) {
+  return (
+    insights
+      .map(
+        (ins) => `<div class="bg-gradient-to-l from-[#EEF3FF] to-white rounded-3xl border border-primary/20 shadow-bento p-5">
+      <div class="flex items-start gap-3">
+        <span class="w-11 h-11 rounded-2xl bg-primary text-white flex items-center justify-center shrink-0">${icon("psychology", "text-[22px]")}</span>
+        <div class="min-w-0">
+          <div class="text-[11px] font-bold text-primary mb-1">تحليل AI · ${ins.examTitle}</div>
+          <h3 class="font-extrabold text-[15px] leading-7">السؤال ${ins.qIndex}: ${ins.qText}</h3>
+          <p class="text-sm text-mute mt-2 leading-7">
+            <span class="font-extrabold text-rose-600">${ins.pct}%</span>
+            من اللي امتحنوا غلطوا فيه (${ins.wrong} من ${ins.total}).
+            اقتراح الحصة الجاية: اشرح السؤال ده بالتفصيل وأعد تدريبًا قصيرًا عليه.
+          </p>
+        </div>
+      </div>
+    </div>`
+      )
+      .join("") ||
+    `<div class="bg-white rounded-3xl border border-line p-5 text-sm text-mute">لما الطلاب يسلّموا امتحانات، الـ AI هيطلع نقاط الضعف أوتوماتيك.</div>`
+  );
+}
+
+function renderExamResultCards(myExams, subs, myStudents) {
+  return myExams
+    .map((e) => {
+      const es = subs.filter((s) => s.examId === e.id);
+      const avg = es.length ? es.reduce((a, s) => a + s.score, 0) / es.length : 0;
+      return `<div class="bg-white rounded-3xl border border-line shadow-bento p-5">
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <h3 class="font-extrabold">${e.title}</h3>
+          <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${e.published ? "bg-emerald-50 text-emerald-700 border border-emerald-100" : "bg-gray-100 text-mute"}">${e.published ? "منشور" : "مسودة"}</span>
+        </div>
+        <div class="grid grid-cols-3 gap-2 text-center my-3">
+          <div class="bg-canvas rounded-2xl p-3 border border-line"><div class="text-xl font-extrabold text-primary">${es.length}</div><div class="text-[11px] text-mute">امتحنوا</div></div>
+          <div class="bg-canvas rounded-2xl p-3 border border-line"><div class="text-xl font-extrabold">${es.length ? avg.toFixed(1) : "—"}</div><div class="text-[11px] text-mute">متوسط / ${e.questions?.length || 0}</div></div>
+          <div class="bg-canvas rounded-2xl p-3 border border-line"><div class="text-xl font-extrabold">${myStudents.length}</div><div class="text-[11px] text-mute">مستهدف</div></div>
+        </div>
+        <div class="space-y-2">${es
+          .map((s) => {
+            const st = studentById(s.studentId);
+            return `<div class="flex justify-between text-sm border-t border-line pt-2"><span>${st?.name || "—"}</span><span class="font-bold text-primary">${s.score}/${s.max}</span></div>`;
+          })
+          .join("") || `<div class="text-xs text-mute">لسه مفيش تسليمات.</div>`}</div>
+      </div>`;
+    })
+    .join("");
+}
+
+function renderCareList(limit = 8) {
+  const care = studentCareBoard().slice(0, limit);
+  const toneCls = { rose: "bg-rose-50 text-rose-700 border-rose-100", amber: "bg-amber-50 text-amber-700 border-amber-100", blue: "bg-primary-soft text-primary border-primary/15" };
+  const kindLabel = { absence: "غياب", homework: "واجب", watch: "مشاهدة", fee: "تحصيل", quiz: "كويز" };
+  return (
+    care
+      .map(
+        (c) => `<div class="flex items-start gap-3 py-3 border-t border-line first:border-0">
+      <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${toneCls[c.tone] || toneCls.blue}">${kindLabel[c.kind] || c.kind}</span>
+      <div class="min-w-0"><div class="font-bold text-sm">${c.name}</div><div class="text-xs text-mute mt-0.5">${c.text}</div></div>
+    </div>`
+      )
+      .join("") || `<div class="text-sm text-mute py-4">كل الطلاب تمام — مفيش تنبيهات.</div>`
+  );
+}
+
+function renderTeacherHome() {
+  const t = tenant();
+  const tid = teacherId();
+  const myExams = teacherContent(t.exams, tid);
+  const subs = t.submissions.filter((s) => myExams.some((e) => e.id === s.examId));
+  const myGroupsList = myGroups();
+  const myStudents = myStudentsList();
+  const insights = teacherAiInsights();
+  const insightCards = renderInsightCards(insights);
+  const examCards = renderExamResultCards(myExams, subs, myStudents);
+  const schedLine = myGroupsList.map((g) => `${g.name}: ${formatSchedule(g)}`).join(" · ");
+
+  if (isSolo()) {
+    const dueCount = myStudents.filter((s) => s.feeDue > 0).length;
+    const dueSum = myStudents.reduce((a, s) => a + (s.feeDue || 0), 0);
+    const careCount = studentCareBoard().length;
+    const paidToday = (t.payments || []).filter((p) => isSameDay(p.at)).length;
+
+    return shell(
+      `
+      <div class="bg-white rounded-3xl p-6 border border-line shadow-bento mb-6">
+        <div class="text-xs font-semibold text-primary bg-primary-soft inline-flex px-2.5 py-0.5 rounded-full border border-primary/15">مساحة المعلم المستقل · ${user().subject || "رياضيات"}</div>
+        <h1 class="text-2xl font-extrabold mt-2">داشبورد شامل لكل شغلك</h1>
+        <p class="text-sm text-mute mt-1">درجات · تحصيل · كويزات · غياب · واجبات · مشاهدة — كله في مكان واحد.</p>
+        <p class="text-xs text-mute mt-2">${schedLine || "حدّد مواعيد مجموعاتك من تبويب المجموعات"}</p>
+        <div class="flex flex-wrap gap-2 mt-4">
+          ${btn(`${icon("cloud_upload")} رفع محتوى`, { "data-nav": "content" })}
+          ${btn(`${icon("payments")} التحصيل`, { "data-nav": "collect" }, "soft")}
+          ${btn(`${icon("campaign")} إعلان`, { "data-nav": "announce" }, "ghost")}
+        </div>
+      </div>
+      <section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
+        ${kpi("طلابي", myStudents.length, myGroupsList.map((g) => g.name).join(" · ") || "—", "school")}
+        ${kpi("مستحقات", dueCount, dueSum ? money(dueSum) : "مسدد كله", "payments", dueCount ? "amber" : "green")}
+        ${kpi("تسليمات كويز", subs.length, `${myExams.length} امتحان`, "quiz", "green")}
+        ${kpi("تنبيهات متابعة", careCount, paidToday ? `${paidToday} تحصيل النهاردة` : "غياب / واجب / مشاهدة", "warning", careCount ? "rose" : "blue")}
+      </section>
+      <div class="grid grid-cols-1 xl:grid-cols-2 gap-5 mb-8">
+        <div class="bg-white rounded-3xl border border-line shadow-bento p-5">
+          <h2 class="font-extrabold mb-1 flex items-center gap-2">${icon("monitor_heart", "text-rose-500 text-[22px]")} متابعة الطلاب</h2>
+          <p class="text-xs text-mute mb-2">اللي غايب · ماعملش الواجب · ماسمعش · عليه فلوس</p>
+          ${renderCareList(10)}
+        </div>
+        <div class="bg-white rounded-3xl border border-line shadow-bento p-5">
+          <h2 class="font-extrabold mb-1 flex items-center gap-2">${icon("payments", "text-primary text-[22px]")} لمحة التحصيل</h2>
+          <div class="flex flex-col gap-2 mt-3">${myStudents
+            .map(
+              (s) => `<div class="flex justify-between items-center py-2 border-t border-line first:border-0 text-sm">
+              <span class="font-bold">${s.name}</span>
+              <span class="font-extrabold ${s.feeDue > 0 ? "text-amber-600" : "text-emerald-600"}">${s.feeDue > 0 ? money(s.feeDue) : "مسدد"}</span>
+            </div>`
+            )
+            .join("")}</div>
+          <div class="mt-4">${btn("فتح التحصيل", { "data-nav": "collect" }, "soft")}</div>
+        </div>
+      </div>
+      <h2 class="font-extrabold mb-3 flex items-center gap-2">${icon("auto_awesome", "text-primary text-[22px]")} تحليل AI</h2>
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-8">${insightCards}</div>
+      <h2 class="font-extrabold mb-3">الدرجات والكويزات</h2>
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">${examCards || `<div class="bg-white rounded-3xl p-6 border border-line text-mute text-sm">أنشئ كويز من الامتحانات.</div>`}</div>
+    `,
+      user().subject || ""
+    );
+  }
+
+  return shell(
+    `
+    <div class="bg-white rounded-3xl p-6 border border-line shadow-bento mb-6">
+      <div class="text-xs font-semibold text-primary bg-primary-soft inline-flex px-2.5 py-0.5 rounded-full border border-primary/15">داشبورد المدرس · ${user().subject || myGroupsList[0]?.subject || ""}</div>
+      <h1 class="text-2xl font-extrabold mt-2">نتائجك + رؤى الـ AI</h1>
+      <p class="text-sm text-mute mt-1">الـ AI بيحلل إجابات طلابك ويقترح إيه تعيد شرحه الحصة الجاية.</p>
+      ${schedLine ? `<p class="text-xs text-mute mt-2">مواعيد مجموعاتك (من الأدمن): ${schedLine}</p>` : ""}
+      <div class="flex flex-wrap gap-2 mt-4">
+        ${btn(`${icon("cloud_upload")} رفع محتوى`, { "data-nav": "content" })}
+        ${btn(`${icon("campaign")} إعلان للمجموعة`, { "data-nav": "announce" }, "ghost")}
+      </div>
+    </div>
+    <section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
+      ${kpi("مجموعاتي", myGroupsList.length, myGroupsList.map((g) => g.name).join(" · ") || "—", "groups")}
+      ${kpi("طلابي", myStudents.length, "في مجموعات مادتك", "school")}
+      ${kpi("فيديوهات", teacherContent(t.videos, tid).length, "مرفوعة", "play_circle")}
+      ${kpi("تسليمات", subs.length, "على امتحاناتك", "assignment_turned_in", "green")}
+    </section>
+    <h2 class="font-extrabold mb-3 flex items-center gap-2">${icon("auto_awesome", "text-primary text-[22px]")} تحليل مستوى الطلاب (AI)</h2>
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-8">${insightCards}</div>
+    <h2 class="font-extrabold mb-3">امتحاناتك والنتائج</h2>
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">${examCards || `<div class="bg-white rounded-3xl p-6 border border-line text-mute text-sm">أنشئ امتحان من تبويب الامتحانات.</div>`}</div>
+  `,
+    user().subject || ""
+  );
+}
+
+function renderTeacherContent() {
+  const t = tenant();
+  const tid = teacherId();
+  const groups = myGroups();
+  const groupOpts = groups.map((g) => `<option value="${g.id}">${g.name}</option>`).join("");
+  const vids = teacherContent(t.videos, tid)
+    .map(
+      (v) => `<div class="bg-white rounded-2xl border border-line p-4 flex justify-between gap-3">
+      <div><div class="font-bold">${v.title}</div>
+      <div class="text-xs text-mute mt-1">${v.fileName ? `📁 ${v.fileName} · ` : ""}${(v.groupIds || []).map(groupName).join("، ")}</div>
+      ${v.desc ? `<div class="text-xs text-mute mt-1">${v.desc}</div>` : ""}</div>
+      ${btn("حذف", { "data-action": "del-video", "data-id": v.id }, "danger")}</div>`
+    )
+    .join("");
+  const notes = teacherContent(t.notes, tid)
+    .map(
+      (n) => `<div class="bg-white rounded-2xl border border-line p-4 flex justify-between gap-3">
+      <div><div class="font-bold">${n.title}</div>
+      <div class="text-xs text-mute mt-1">${n.fileName ? `📁 ${n.fileName} · ` : ""}${(n.groupIds || []).map(groupName).join("، ")}</div>
+      <div class="text-xs text-mute mt-1">${(n.body || "").slice(0, 80)}</div></div>
+      ${btn("حذف", { "data-action": "del-note", "data-id": n.id }, "danger")}</div>`
+    )
+    .join("");
+
+  return shell(`
+    <h1 class="text-2xl font-extrabold mb-1">رفع المحتوى</h1>
+    <p class="text-sm text-mute mb-6">عنوان + وصف + المجموعة — اسحب الملف أو اختَر من الجهاز</p>
+    <div class="grid grid-cols-1 xl:grid-cols-2 gap-5">
+      <div class="bg-white rounded-3xl border border-line shadow-bento p-5">
+        <h3 class="font-extrabold mb-3">${icon("play_circle")} رفع فيديو</h3>
+        <form data-form="add-video" class="flex flex-col gap-3">
+          <input name="title" required class="field" placeholder="عنوان الفيديو" />
+          <textarea name="desc" class="field min-h-[70px]" placeholder="وصف مختصر"></textarea>
+          <select name="groupId" required class="field"><option value="">المجموعة</option>${groupOpts}</select>
+          <label class="dropzone" data-dropzone="video">
+            <input type="file" name="file" accept="video/*,.mp4,.mov,.mkv" class="hidden" data-file-input="video" />
+            <div class="font-bold text-sm">${icon("upload_file")} اسحب الفيديو هنا أو اضغط للاختيار</div>
+            <div class="text-xs text-mute mt-1" data-file-label="video">مفيش ملف متختار</div>
+          </label>
+          ${btn("رفع الفيديو", { type: "submit" })}
+        </form>
+        <div class="mt-4 flex flex-col gap-2">${vids || `<div class="text-xs text-mute">مفيش فيديوهات.</div>`}</div>
+      </div>
+      <div class="bg-white rounded-3xl border border-line shadow-bento p-5">
+        <h3 class="font-extrabold mb-3">${icon("menu_book")} رفع مذكرة</h3>
+        <form data-form="add-note" class="flex flex-col gap-3">
+          <input name="title" required class="field" placeholder="عنوان المذكرة" />
+          <textarea name="body" class="field min-h-[70px]" placeholder="وصف / ملخص (اختياري لو هترفع ملف)"></textarea>
+          <select name="groupId" required class="field"><option value="">المجموعة</option>${groupOpts}</select>
+          <label class="dropzone" data-dropzone="note">
+            <input type="file" name="file" accept=".pdf,.doc,.docx,.ppt,.pptx,image/*" class="hidden" data-file-input="note" />
+            <div class="font-bold text-sm">${icon("attach_file")} اسحب المذكرة هنا أو اضغط للاختيار</div>
+            <div class="text-xs text-mute mt-1" data-file-label="note">مفيش ملف متختار</div>
+          </label>
+          ${btn("رفع المذكرة", { type: "submit" }, "soft")}
+        </form>
+        <div class="mt-4 flex flex-col gap-2">${notes || `<div class="text-xs text-mute">مفيش مذكرات.</div>`}</div>
+      </div>
+    </div>
+  `);
+}
+
+function renderAnnounce() {
+  const t = tenant();
+  const tid = teacherId();
+  const canPost = isTeacher() || (isOwner() && isSolo());
+  const list = (canPost ? teacherContent(t.announcements, tid) : isStudent() ? contentForStudent(t.announcements) : t.announcements)
+    .slice()
+    .sort((a, b) => b.createdAt - a.createdAt);
+  const groupOpts = myGroups()
+    .map((g) => `<option value="${g.id}">${g.name}</option>`)
+    .join("");
+
+  return shell(`
+    <h1 class="text-2xl font-extrabold mb-1">${isStudent() ? "إعلانات مجموعتك" : "إعلانات للمجموعات"}</h1>
+    <p class="text-sm text-mute mb-6">${isStudent() ? "تأجيل حصص، مراجعات، تنبيهات من مدرسينك" : "انزل إعلان لطلاب مجموعة معينة"}</p>
+    ${
+      canPost
+        ? `<div class="bg-white rounded-3xl border border-line shadow-bento p-5 mb-6">
+      <form data-form="add-announce" class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <input name="title" required class="field md:col-span-2" placeholder="عنوان الإعلان" />
+        <textarea name="body" required class="field md:col-span-2 min-h-[80px]" placeholder="التفاصيل"></textarea>
+        <select name="groupId" required class="field"><option value="">المجموعة</option>${groupOpts}</select>
+        ${btn("نشر الإعلان", { type: "submit" })}
+      </form></div>`
+        : ""
+    }
+    <div class="flex flex-col gap-3">${list
+      .map((a) => {
+        const te = t.users.find((u) => u.id === a.teacherId);
+        return `<div class="bg-white rounded-3xl border border-line shadow-bento p-5">
+          <div class="flex items-center gap-2 mb-2 flex-wrap">
+            <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-primary-soft text-primary border border-primary/15">${(a.groupIds || []).map(groupName).join(" · ")}</span>
+            <span class="text-[11px] text-mute">${te?.name || ""}</span>
+          </div>
+          <h3 class="font-extrabold">${a.title}</h3>
+          <p class="text-sm text-mute mt-2 leading-7">${a.body}</p>
+        </div>`;
+      })
+      .join("") || `<div class="bg-white rounded-3xl p-6 border border-line text-mute text-sm">مفيش إعلانات.</div>`}</div>
+  `);
+}
+
+function renderAssign() {
+  const t = tenant();
+  const tid = teacherId();
+  const groups = myGroups();
+  const groupOpts = groups.map((g) => `<option value="${g.id}">${g.name}</option>`).join("");
+  const videoOpts = teacherContent(t.videos, tid)
+    .map((v) => `<option value="${v.id}">${v.title}</option>`)
+    .join("");
+  const list = teacherContent(t.assignments, tid);
+  const refLabel = (a) => {
+    if (a.type === "photo") return a.fileName ? `📷 ${a.fileName}` : "صورة / PDF";
+    return t.videos.find((v) => v.id === a.refId)?.title || t.exams.find((e) => e.id === a.refId)?.title || "—";
+  };
+  const typeLabel = { video: "واجب فيديو", quiz: "كويز", photo: "واجب مصوّر / PDF", note: "مذكرة" };
+
+  return shell(`
+    <h1 class="text-2xl font-extrabold mb-1">واجبات وكويزات</h1>
+    <p class="text-sm text-mute mb-6">فيديو · كويز · أو صوّر / ارفع واجب من الكراسة أو PDF وانزله للمجموعة والإعلانات</p>
+    <div class="grid grid-cols-1 xl:grid-cols-2 gap-5 mb-6">
+      <div class="bg-white rounded-3xl border border-line shadow-bento p-5">
+        <h3 class="font-extrabold mb-3">${icon("smart_display")} واجب على فيديو</h3>
+        <form data-form="add-assign" class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <input name="title" required class="field md:col-span-2" placeholder="اسم الواجب / الامتحان" />
+          <select name="videoId" required class="field md:col-span-2">
+            <option value="">الفيديو التابع للواجب</option>${videoOpts || `<option value="" disabled>ارفع فيديو أول من رفع المحتوى</option>`}
+          </select>
+          <select name="groupId" required class="field"><option value="">المجموعة</option>${groupOpts}</select>
+          <input name="due" type="date" required class="field" />
+          <div class="md:col-span-2 flex flex-wrap gap-2">
+            ${btn("إنزال واجب مشاهدة", { type: "submit" })}
+            ${btn("إنزال امتحان / كويز", { type: "button", "data-action": "assign-to-exam" }, "soft")}
+          </div>
+        </form>
+      </div>
+      <div class="bg-white rounded-3xl border border-line shadow-bento p-5">
+        <h3 class="font-extrabold mb-3">${icon("photo_camera")} واجب مصوّر أو PDF</h3>
+        <p class="text-xs text-mute mb-3">صوّر من الكاميرا أو اختَر صورة/PDF من الجهاز — بينزل للطلاب في الواجبات + الإعلانات</p>
+        <form data-form="add-photo-hw" class="flex flex-col gap-3">
+          <input name="title" required class="field" placeholder="عنوان الواجب (مثال: تمارين صفحة ١٢)" />
+          <select name="groupId" required class="field"><option value="">المجموعة</option>${groupOpts}</select>
+          <input name="due" type="date" class="field" />
+          <input type="file" name="fileCamera" accept="image/*" capture="environment" class="hidden" data-file-input="hw-camera" />
+          <label class="dropzone" data-dropzone="hw-gallery">
+            <input type="file" name="fileGallery" accept="image/*,.pdf,application/pdf" class="hidden" data-file-input="hw-gallery" />
+            <div class="font-bold text-sm">${icon("upload_file")} اسحب صورة أو PDF هنا أو اضغط للاختيار</div>
+            <div class="text-xs text-mute mt-1" data-file-label="hw-gallery">مفيش ملف متختار</div>
+          </label>
+          <div class="flex flex-wrap gap-2">
+            ${btn(`${icon("folder_open")} من الجهاز`, { type: "button", "data-action": "pick-hw-gallery" }, "ghost")}
+            ${btn(`${icon("photo_camera")} فتح الكاميرا`, { type: "button", "data-action": "pick-hw-camera" }, "soft")}
+            ${btn("إنزال للطلاب + الإعلانات", { type: "submit" })}
+          </div>
+        </form>
+      </div>
+    </div>
+    <div class="flex flex-col gap-2">${list
+      .map((a) => `<div class="bg-white rounded-2xl border border-line p-4 flex justify-between gap-3">
+        <div><div class="font-bold">${a.title}</div>
+        <div class="text-xs text-mute mt-1">${typeLabel[a.type] || a.type} · ${refLabel(a)} · ${(a.groupIds || []).map(groupName).join("، ")} · قبل ${a.due || "—"}</div></div>
+        ${btn("حذف", { "data-action": "del-assign", "data-id": a.id }, "danger")}</div>`)
+      .join("") || `<div class="text-sm text-mute">مفيش واجبات.</div>`}</div>
+  `);
+}
+
+function renderTeacherExams() {
+  const t = tenant();
+  const tid = teacherId();
+  const myExams = teacherContent(t.exams, tid);
+
+  if (store.studentExamId && isStudent()) return renderTakeExam();
+
+  const cards = myExams
+    .map((e) => {
+      const es = t.submissions.filter((s) => s.examId === e.id);
+      const vid = e.videoId ? t.videos.find((v) => v.id === e.videoId) : null;
+      return `<div class="bg-white rounded-3xl border border-line shadow-bento p-5">
+        <div class="flex justify-between gap-2 items-start">
+          <div><h3 class="font-extrabold">${e.title}</h3>
+          <div class="text-xs text-mute mt-1">${e.questions?.length || 0} أسئلة · ${(e.groupIds || []).map(groupName).join("، ")}${e.due ? ` · قبل ${e.due}` : ""}${vid ? ` · على: ${vid.title}` : ""}</div></div>
+          <span class="text-[11px] font-bold px-2 py-0.5 rounded-full ${e.published ? "bg-emerald-50 text-emerald-700" : "bg-gray-100 text-mute"}">${e.published ? "منشور للطلاب" : "مسودة"}</span>
+        </div>
+        <div class="mt-3 text-sm">${es.length} تسليم</div>
+        <div class="flex flex-wrap gap-2 mt-3">
+          ${btn("عدّل في الورد", { "data-action": "edit-exam-builder", "data-id": e.id }, "ghost")}
+          ${btn(e.published ? "إخفاء" : "نشر للطلاب", { "data-action": "toggle-exam", "data-id": e.id }, "soft")}
+          ${btn("حذف", { "data-action": "del-exam", "data-id": e.id }, "danger")}
+        </div>
+        <div class="mt-3 space-y-1">${es
+          .map((s) => `<div class="flex justify-between text-xs border-t border-line pt-2"><span>${studentById(s.studentId)?.name || ""}</span><span class="font-bold">${s.score}/${s.max}</span></div>`)
+          .join("")}</div>
+      </div>`;
+    })
+    .join("");
+
+  return shell(`
+    <h1 class="text-2xl font-extrabold mb-1">امتحانات ونتائج</h1>
+    <p class="text-sm text-mute mb-6">اكتب الامتحان بنفسك في صفحة الورد، أو خلّي الـ AI يجهّز مسودة وتعدّل عليها قبل الاعتماد</p>
+    <div class="bg-white rounded-3xl border border-line shadow-bento p-5 mb-6">
+      <div class="flex flex-wrap gap-2">
+        ${btn(`${icon("edit_document")} اكتب الامتحان بنفسك`, { "data-action": "open-exam-manual" })}
+        ${btn(`${icon("auto_awesome")} خلّي الـ AI يجهّز مسودة`, { "data-action": "open-exam-ai" }, "soft")}
+      </div>
+    </div>
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">${cards || `<div class="bg-white rounded-3xl p-6 border border-line text-mute text-sm">مفيش امتحانات لسه.</div>`}</div>
+  `);
+}
+
+function renderExamBuilder() {
+  const b = ui.examBuilder;
+  if (!b) {
+    store.route = "exams";
+    return renderTeacherExams();
+  }
+  const groupOpts = myGroups()
+    .map((g) => `<option value="${g.id}" ${g.id === b.groupId ? "selected" : ""}>${g.name}</option>`)
+    .join("");
+  const videoOpts = teacherContent(tenant().videos, teacherId())
+    .map((v) => `<option value="${v.id}" ${v.id === b.videoId ? "selected" : ""}>${v.title}</option>`)
+    .join("");
+  const qPreview = (b.questions || [])
+    .map(
+      (q, i) => `<div class="border border-line rounded-2xl p-3 bg-canvas">
+      <div class="text-xs font-bold text-mute mb-1">سؤال ${i + 1} · الإجابة الصحيحة: ${(q.options || [])[q.answer] || "—"}</div>
+      <div class="font-bold text-sm">${q.q}</div>
+      <div class="text-xs text-mute mt-1">${(q.options || []).join(" · ")}</div>
+    </div>`
+    )
+    .join("");
+
+  return shell(`
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-5">
+      <div>
+        <div class="text-xs font-semibold text-primary bg-primary-soft inline-flex px-2.5 py-0.5 rounded-full border border-primary/15 mb-2">محرر شبيه بالورد</div>
+        <h1 class="text-2xl font-extrabold">إنشاء / تعديل امتحان</h1>
+        <p class="text-sm text-mute mt-1">اكتب المحتوى، أو ولّد بالـ AI وعدّل قبل الاعتماد والنشر للمجموعة</p>
+      </div>
+      ${btn("رجوع", { "data-action": "close-exam-builder" }, "ghost")}
+    </div>
+    <form data-form="exam-builder" class="grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-5">
+      <div class="bg-white rounded-3xl border border-line shadow-bento p-5 flex flex-col gap-3">
+        <input name="title" required class="field" placeholder="عنوان الامتحان" value="${(b.title || "").replaceAll('"', "&quot;")}" />
+        <textarea name="body" class="word-paper" placeholder="اكتب نص الامتحان هنا زي صفحة ورد…&#10;&#10;1) السؤال الأول&#10;   أ) ...&#10;   ب) ...">${(b.body || "").replaceAll("<", "&lt;")}</textarea>
+        <div class="flex flex-wrap gap-2">
+          ${btn(`${icon("auto_awesome")} توليد / إعادة توليد بالـ AI`, { type: "button", "data-action": "ai-fill-exam" }, "soft")}
+          ${btn("حفظ مسودة", { type: "submit", "data-publish": "0" }, "ghost")}
+          ${btn("اعتماد ونشر للمجموعة", { type: "submit", "data-publish": "1" })}
+        </div>
+      </div>
+      <div class="bg-white rounded-3xl border border-line shadow-bento p-5 flex flex-col gap-3 h-fit">
+        <label class="text-xs font-bold text-mute">المجموعة</label>
+        <select name="groupId" required class="field"><option value="">اختَر</option>${groupOpts}</select>
+        <label class="text-xs font-bold text-mute">ديدلاين</label>
+        <input name="due" type="date" class="field" value="${b.due || ""}" />
+        <label class="text-xs font-bold text-mute">فيديو مرتبط (اختياري)</label>
+        <select name="videoId" class="field"><option value="">بدون</option>${videoOpts}</select>
+        <div class="pt-2 border-t border-line">
+          <div class="text-xs font-bold text-mute mb-2">معاينة الأسئلة المنظمة ${b.source === "ai" ? "(من الـ AI)" : ""}</div>
+          <div class="flex flex-col gap-2 max-h-[360px] overflow-y-auto">${qPreview || `<div class="text-xs text-mute">ولّد بالـ AI أو اكتب في الصفحة واعتمد — الديمو بيحفظ النص + أي أسئلة مولّدة.</div>`}</div>
+        </div>
+      </div>
+    </form>
+  `);
+}
+
+/* ───────── STUDENT ───────── */
+function renderStudentHome() {
+  const t = tenant();
+  const st = linkedStudent();
+  const anns = contentForStudent(t.announcements).slice(0, 3);
+  const asgs = contentForStudent(t.assignments);
+  const vids = contentForStudent(t.videos);
+  const exams = contentForStudent(t.exams.filter((e) => e.published));
+  const prog = t.progress[st?.id] || { watched: [], readNotes: [] };
+
+  return shell(`
+    <div class="bg-white rounded-3xl p-6 border border-line shadow-bento mb-6">
+      <div class="text-xs font-semibold text-primary bg-primary-soft inline-flex px-2.5 py-0.5 rounded-full border border-primary/15">بوابة الطالب</div>
+      <h1 class="text-2xl font-extrabold mt-2">أهلًا ${st?.name || user().name}</h1>
+      <p class="text-sm text-mute mt-1">مجموعاتك: ${studentGroups(st)
+        .map((g) => g.name)
+        .join(" · ")}</p>
+    </div>
+    <section class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+      ${kpi("فيديوهات", vids.length, `${prog.watched?.length || 0} اتفرجت عليها`, "play_circle")}
+      ${kpi("امتحانات متاحة", exams.length, "منشورة لمجموعاتك", "quiz")}
+      ${kpi("واجبات", asgs.length, "مطلوب منك", "task", "amber")}
+    </section>
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div class="bg-white rounded-3xl border border-line shadow-bento p-5">
+        <h2 class="font-extrabold mb-3">مطلوب منك</h2>
+        ${asgs
+          .map((a) => `<div class="py-3 border-t border-line first:border-0">
+            <div class="font-bold text-sm">${a.title}</div>
+            <div class="text-xs text-mute mt-1">${a.type} · قبل ${a.due || "—"}</div>
+            ${a.type === "quiz" ? btn("ابدأ الكويز", { "data-action": "take-exam", "data-id": a.refId }, "soft") : ""}
+            ${a.type === "video" ? btn("افتح الفيديوهات", { "data-nav": "videos" }, "ghost") : ""}
+            ${a.type === "photo" ? `<div class="text-xs text-primary font-bold mt-2">📷 ${a.fileName || "واجب مصوّر"} — شوف كمان الإعلانات</div>` : ""}
+          </div>`)
+          .join("") || `<div class="text-sm text-mute">مفيش واجب دلوقتي.</div>`}
+      </div>
+      <div class="bg-white rounded-3xl border border-line shadow-bento p-5">
+        <h2 class="font-extrabold mb-3">آخر الإعلانات</h2>
+        ${anns
+          .map((a) => `<div class="py-3 border-t border-line first:border-0"><div class="font-bold text-sm">${a.title}</div><div class="text-xs text-mute mt-1">${a.body}</div></div>`)
+          .join("") || `<div class="text-sm text-mute">مفيش إعلانات.</div>`}
+        <div class="mt-3">${btn("كل الإعلانات", { "data-nav": "announce" }, "ghost")}</div>
+      </div>
+    </div>
+  `);
+}
+
+function renderStudentVideos() {
+  const t = tenant();
+  const st = linkedStudent();
+  const prog = t.progress[st?.id] || { watched: [], readNotes: [] };
+  const vids = contentForStudent(t.videos);
+
+  return shell(`
+    <h1 class="text-2xl font-extrabold mb-1">فيديوهات المدرسين</h1>
+    <p class="text-sm text-mute mb-6">الفيديوهات المرفوعة لمجموعاتك فقط</p>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">${vids
+      .map((v) => {
+        const te = t.users.find((u) => u.id === v.teacherId);
+        const watched = prog.watched?.includes(v.id);
+        return `<div class="bg-white rounded-3xl border border-line shadow-bento overflow-hidden">
+          <div class="h-36 bg-gradient-to-br from-primary to-[#6B8CFF] flex items-center justify-center text-white">${icon("play_circle", "text-[48px]")}</div>
+          <div class="p-5">
+            <div class="text-[11px] text-primary font-bold">${te?.name || ""}${v.duration ? ` · ${v.duration}` : v.fileName ? ` · ${v.fileName}` : ""}</div>
+            <h3 class="font-extrabold mt-1">${v.title}</h3>
+            <p class="text-xs text-mute mt-2">${v.desc || ""}</p>
+            <div class="mt-3 flex gap-2">
+              ${btn(watched ? "اتفرجت ✓" : "تعليم كمشاهَد", { "data-action": "watch-video", "data-id": v.id }, watched ? "ghost" : "primary")}
+            </div>
+          </div></div>`;
+      })
+      .join("") || `<div class="text-sm text-mute">مفيش فيديوهات لمجموعاتك.</div>`}</div>
+  `);
+}
+
+function renderStudentNotes() {
+  const notes = contentForStudent(tenant().notes);
+  const st = linkedStudent();
+  const prog = tenant().progress[st?.id] || { watched: [], readNotes: [] };
+  return shell(`
+    <h1 class="text-2xl font-extrabold mb-1">المذكرات</h1>
+    <p class="text-sm text-mute mb-6">مذكرات مدرسين مجموعاتك</p>
+    <div class="flex flex-col gap-3">${notes
+      .map((n) => {
+        const read = prog.readNotes?.includes(n.id);
+        return `<div class="bg-white rounded-3xl border border-line shadow-bento p-5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div><h3 class="font-extrabold">${n.title}</h3><p class="text-sm text-mute mt-2 leading-7">${n.body}</p></div>
+          ${btn(read ? "اتقريت" : "تعليم كمقروء", { "data-action": "read-note", "data-id": n.id }, read ? "ghost" : "soft")}
+        </div>`;
+      })
+      .join("") || `<div class="text-sm text-mute">مفيش مذكرات.</div>`}</div>
+  `);
+}
+
+function renderStudentExams() {
+  if (store.studentExamId) return renderTakeExam();
+  const t = tenant();
+  const st = linkedStudent();
+  const exams = contentForStudent(t.exams.filter((e) => e.published));
+
+  return shell(`
+    <h1 class="text-2xl font-extrabold mb-1">امتحانات وكويزات</h1>
+    <p class="text-sm text-mute mb-6">المنشورة على مجموعاتك</p>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">${exams
+      .map((e) => {
+        const sub = t.submissions.find((s) => s.examId === e.id && s.studentId === st?.id);
+        const te = t.users.find((u) => u.id === e.teacherId);
+        return `<div class="bg-white rounded-3xl border border-line shadow-bento p-5">
+          <div class="text-xs text-primary font-bold">${te?.name || ""} · ${te?.subject || ""}</div>
+          <h3 class="font-extrabold text-lg mt-1">${e.title}</h3>
+          <div class="text-xs text-mute mt-2">${e.questions.length} أسئلة</div>
+          ${
+            sub
+              ? `<div class="mt-4 p-3 rounded-2xl bg-emerald-50 border border-emerald-100 text-emerald-800 text-sm font-bold">درجتك: ${sub.score}/${sub.max}</div>`
+              : `<div class="mt-4">${btn("ابدأ الامتحان", { "data-action": "take-exam", "data-id": e.id })}</div>`
+          }
+        </div>`;
+      })
+      .join("") || `<div class="text-sm text-mute">مفيش امتحانات متاحة.</div>`}</div>
+  `);
+}
+
+function renderTakeExam() {
+  const t = tenant();
+  const exam = t.exams.find((e) => e.id === store.studentExamId);
+  if (!exam) {
+    store.studentExamId = null;
+    return renderStudentExams();
+  }
+  const qs = exam.questions
+    .map((q, i) => {
+      const opts = q.options
+        .map(
+          (o, oi) => `<label class="flex items-center gap-2 p-3 rounded-2xl border border-line bg-canvas cursor-pointer hover:border-primary/40">
+          <input type="radio" name="q${i}" value="${oi}" class="accent-[#2F6BFF]" />
+          <span class="text-sm font-semibold">${o}</span></label>`
+        )
+        .join("");
+      return `<div class="bg-white rounded-3xl border border-line shadow-bento p-5 mb-4">
+        <div class="font-extrabold mb-3">س${i + 1}) ${q.q}</div>
+        <div class="flex flex-col gap-2">${opts}</div></div>`;
+    })
+    .join("");
+
+  return shell(`
+    <div class="flex items-center justify-between gap-3 mb-4 flex-wrap">
+      <div><h1 class="text-2xl font-extrabold">${exam.title}</h1><p class="text-sm text-mute">جاوب وبعدين سلّم</p></div>
+      ${btn("رجوع", { "data-action": "cancel-exam" }, "ghost")}
+    </div>
+    <form data-form="submit-exam">${qs}
+      <div class="flex justify-end">${btn("تسليم الإجابات", { type: "submit" })}</div>
+    </form>
+  `);
+}
+
+function renderStudentAI() {
+  const t = tenant();
+  const st = linkedStudent();
+  const key = st?.id || user().id;
+  const chat = t.aiChats[key] || [];
+  const bubbles = chat
+    .map(
+      (m) => `<div class="flex ${m.role === "user" ? "justify-start" : "justify-end"}">
+      <div class="max-w-[85%] rounded-3xl px-4 py-3 text-sm leading-7 ${m.role === "user" ? "bg-primary text-white" : "bg-white border border-line shadow-bento-sm"}">${m.text}</div></div>`
+    )
+    .join("");
+
+  return shell(`
+    <h1 class="text-2xl font-extrabold mb-1">مساعد المذاكرة</h1>
+    <p class="text-sm text-mute mb-6">شات بوت تجريبي مرتبط بمذكرات مجموعاتك (محاكاة محلية)</p>
+    <div class="bg-canvas rounded-3xl border border-line p-4 min-h-[320px] flex flex-col gap-3 mb-4">${bubbles || `<div class="text-sm text-mute m-auto">اسأل عن درس من مذكراتك…</div>`}</div>
+    <form data-form="ai-chat" class="flex gap-2">
+      <input name="text" required class="field flex-1" placeholder="مثال: لخص لي درس الاتزان" value="${store.aiInput || ""}" />
+      ${btn("إرسال", { type: "submit" })}
+    </form>
+  `);
+}
+
+/* ───────── shared ops (students/groups/collect/messages/staff) ───────── */
+function renderStudents() {
+  const t = tenant();
+  const teacherOnly = isPureTeacher();
+  let list = t.students;
+  if (teacherOnly || (isOwner() && isSolo() && store.route === "students" && isTeacher())) {
+    const gids = new Set(myGroups().map((g) => g.id));
+    list = t.students.filter((s) => s.groupIds?.some((g) => gids.has(g)));
+  }
+  const rows = list
+    .map((s) => {
+      const groupsLabel = teacherOnly ? teacherGroupNamesForStudent(s) : (s.groupIds || []).map(groupName).join(" · ");
+      return `<tr class="border-t border-line">
+      <td class="py-3 px-3 font-bold">${s.name}</td>
+      <td class="py-3 px-3 font-mono text-sm text-mute">#${s.code}</td>
+      <td class="py-3 px-3 text-sm">${groupsLabel}</td>
+      <td class="py-3 px-3 text-sm" dir="ltr">${s.parent}</td>
+      ${
+        teacherOnly
+          ? ""
+          : `<td class="py-3 px-3 text-sm font-bold ${s.feeDue > 0 ? "text-amber-600" : "text-emerald-600"}">${s.feeDue > 0 ? money(s.feeDue) : "مسدد"}</td>
+      <td class="py-3 px-3"><div class="flex flex-wrap gap-1.5 justify-end">
+        ${btn("رسالة", { "data-action": "msg-parent", "data-id": s.id }, "ghost")}
+        ${isOwner() ? btn("تحصيل", { "data-action": "quick-collect", "data-id": s.id }, "soft") : ""}
+        ${isOwner() ? btn("حذف", { "data-action": "remove-student", "data-id": s.id }, "danger") : ""}
+      </div></td>`
+      }
+    </tr>`;
+    })
+    .join("");
+
+  const groupOpts = (teacherOnly ? myGroups() : t.groups).map((g) => `<option value="${g.id}">${g.name}</option>`).join("");
+  const colSpan = teacherOnly ? 4 : 6;
+
+  return shell(`
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-6">
+      <div><h1 class="text-2xl font-extrabold">${teacherOnly ? "طلاب مجموعاتي" : "الطلاب"}</h1><p class="text-sm text-mute">${teacherOnly ? "طلاب مجموعات مادتك فقط — بدون مستحقات أو إجراءات مالية" : "سجل الطلاب"}</p></div>
+      ${isOwner() ? btn(`${icon("person_add")} إضافة طالب`, { "data-action": "open-add-student" }) : ""}
+    </div>
+    <div class="bg-white rounded-3xl border border-line shadow-bento overflow-x-auto">
+      <table class="w-full text-sm min-w-[560px]">
+        <thead class="bg-canvas text-mute text-xs"><tr>
+          <th class="text-right py-3 px-3">الاسم</th><th class="text-right py-3 px-3">الكود</th>
+          <th class="text-right py-3 px-3">المجموعة</th><th class="text-right py-3 px-3">ولي الأمر</th>
+          ${teacherOnly ? "" : `<th class="text-right py-3 px-3">مستحق</th><th class="text-right py-3 px-3">إجراءات</th>`}
+        </tr></thead>
+        <tbody>${rows || `<tr><td colspan="${colSpan}" class="p-6 text-mute">لا يوجد طلاب.</td></tr>`}</tbody>
+      </table>
+    </div>
+    ${
+      ui.modal === "add-student"
+        ? modal(
+            "إضافة طالب + حساب دخول",
+            `<form data-form="add-student" class="flex flex-col gap-3">
+          <input name="name" required placeholder="اسم الطالب" class="field" />
+          <input name="code" required placeholder="الكود" class="field" />
+          <select name="groupId" required class="field"><option value="">المجموعة</option>${groupOpts}</select>
+          <input name="parent" required placeholder="ولي الأمر" class="field" dir="ltr" />
+          <input name="feeDue" type="number" min="0" placeholder="مستحق" class="field" />
+          <input name="email" placeholder="إيميل دخول الطالب (اختياري)" class="field" dir="ltr" />
+          <input name="password" placeholder="باسورد الطالب (افتراضي Student123!)" class="field" dir="ltr" />
+          <div class="flex gap-2 justify-end">${btn("إلغاء", { "data-action": "close-modal" }, "ghost")}${btn("حفظ", { type: "submit" })}</div>
+        </form>`
+          )
+        : ""
+    }
+  `);
+}
+
+function renderGroupDetail(g) {
+  const t = tenant();
+  const solo = isSolo();
+  const canEdit = canEditSchedules() && !isImpersonatingTeacher();
+  const canManageStudents = (isOwner() && !isImpersonatingTeacher()) || isSolo() || isImpersonatingTeacher();
+  const showRosterPhones = isOwner() || isSolo() || teacherPerms(impersonatedTeacher() || user()).roster;
+  const te = t.users.find((u) => u.id === g.teacherId);
+  const students = t.students.filter((s) => s.groupIds?.includes(g.id));
+  const teacherOpts = t.users
+    .filter((u) => u.role === "teacher")
+    .map((u) => `<option value="${u.id}" ${u.id === g.teacherId ? "selected" : ""}>${u.name} · ${u.subject || ""}</option>`)
+    .join("");
+
+  const rows = students
+    .map(
+      (s) => `<tr class="border-t border-line">
+      <td class="py-3 px-3 font-bold">${s.name}</td>
+      <td class="py-3 px-3 font-mono text-sm text-mute">#${s.code}</td>
+      ${showRosterPhones ? `<td class="py-3 px-3 text-sm" dir="ltr">${s.parent}</td>` : ""}
+      ${
+        isOwner() && !isImpersonatingTeacher()
+          ? `<td class="py-3 px-3 text-sm font-bold ${s.feeDue > 0 ? "text-amber-600" : "text-emerald-600"}">${s.feeDue > 0 ? money(s.feeDue) : "مسدد"}</td>
+      <td class="py-3 px-3"><div class="flex flex-wrap gap-1.5 justify-end">
+        ${btn("رسالة", { "data-action": "msg-parent", "data-id": s.id }, "ghost")}
+        ${btn("حذف", { "data-action": "remove-student", "data-id": s.id }, "danger")}
+      </div></td>`
+          : isSolo()
+            ? `<td class="py-3 px-3 text-sm font-bold ${s.feeDue > 0 ? "text-amber-600" : "text-emerald-600"}">${s.feeDue > 0 ? money(s.feeDue) : "مسدد"}</td>
+      <td class="py-3 px-3">${btn("حذف", { "data-action": "remove-student", "data-id": s.id }, "danger")}</td>`
+            : ""
+      }
+    </tr>`
+    )
+    .join("");
+
+  const colSpan = showRosterPhones ? (isOwner() || isSolo() ? 5 : 3) : isOwner() || isSolo() ? 4 : 2;
+
+  return shell(`
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-5">
+      <div>
+        ${btn("← كل المجموعات", { "data-action": "close-group-detail" }, "ghost")}
+        <div class="text-xs text-primary font-semibold mt-3">${g.subject}</div>
+        <h1 class="text-2xl font-extrabold">${g.name}</h1>
+        <p class="text-sm text-mute mt-1">${students.length} طالب · ${money(g.fee)} · ${formatSchedule(g)}${!solo ? ` · ${te?.name || "بدون مدرس"}` : ""}</p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        ${canManageStudents ? btn(`${icon("person_add")} إضافة طالب للمجموعة`, { "data-action": "open-add-student" }) : ""}
+        ${canEdit ? btn("تعديل المواعيد", { "data-action": "open-edit-schedule", "data-id": g.id }, "soft") : ""}
+      </div>
+    </div>
+    ${
+      canEdit && !solo
+        ? `<form data-form="assign-group-teacher" class="bg-white rounded-3xl border border-line shadow-bento p-4 mb-5 flex flex-col sm:flex-row gap-3 items-end">
+        <input type="hidden" name="groupId" value="${g.id}" />
+        <div class="flex-1 w-full"><label class="text-xs font-bold text-mute">مدرس المجموعة</label>
+        <select name="teacherId" class="field mt-1"><option value="">بدون</option>${teacherOpts}</select></div>
+        ${btn("حفظ المدرس", { type: "submit" }, "soft")}
+      </form>`
+        : ""
+    }
+    <div class="bg-white rounded-3xl border border-line shadow-bento overflow-x-auto">
+      <table class="w-full text-sm min-w-[480px]">
+        <thead class="bg-canvas text-mute text-xs"><tr>
+          <th class="text-right py-3 px-3">الاسم</th><th class="text-right py-3 px-3">الكود</th>
+          ${showRosterPhones ? `<th class="text-right py-3 px-3">ولي الأمر</th>` : ""}
+          ${isOwner() || isSolo() ? `<th class="text-right py-3 px-3">مستحق</th><th class="text-right py-3 px-3">إجراءات</th>` : ""}
+        </tr></thead>
+        <tbody>${rows || `<tr><td colspan="${colSpan}" class="p-6 text-mute">مفيش طلاب في المجموعة دي.</td></tr>`}</tbody>
+      </table>
+    </div>
+    ${
+      ui.modal === "add-student"
+        ? modal(
+            `إضافة طالب · ${g.name}`,
+            `<form data-form="add-student" class="flex flex-col gap-3">
+          <input type="hidden" name="groupId" value="${g.id}" />
+          <input name="name" required placeholder="اسم الطالب" class="field" />
+          <input name="code" required placeholder="الكود" class="field" />
+          <input name="parent" required placeholder="رقم ولي الأمر" class="field" dir="ltr" />
+          <input name="feeDue" type="number" min="0" placeholder="مستحق (اختياري)" class="field" />
+          <div class="flex gap-2 justify-end">${btn("إلغاء", { "data-action": "close-modal" }, "ghost")}${btn("حفظ", { type: "submit" })}</div>
+        </form>`
+          )
+        : ""
+    }
+    ${
+      ui.modal === "edit-schedule"
+        ? modal(
+            `مواعيد · ${g.name}`,
+            `<form data-form="edit-schedule" class="flex flex-col gap-3">
+          <input type="hidden" name="groupId" value="${g.id}" />
+          <div><div class="text-xs font-bold text-mute mb-2">أيام الأسبوع</div>${scheduleDayChips(g.schedule?.days || [])}</div>
+          <label class="text-xs font-bold text-mute">الساعة</label>
+          <input name="time" type="time" class="field" value="${g.schedule?.time || "18:00"}" dir="ltr" />
+          <div class="flex gap-2 justify-end">${btn("إلغاء", { "data-action": "close-modal" }, "ghost")}${btn("حفظ المواعيد", { type: "submit" })}</div>
+        </form>`
+          )
+        : ""
+    }
+  `);
+}
+
+function renderGroups() {
+  const t = tenant();
+  if (ui.groupDetailId) {
+    const g = t.groups.find((x) => x.id === ui.groupDetailId);
+    if (g) return renderGroupDetail(g);
+    ui.groupDetailId = null;
+  }
+
+  const solo = isSolo();
+  const canEdit = canEditSchedules() && !isImpersonatingTeacher();
+  const list = actingAsTeacherPortal() && !isSolo() ? myGroups() : isPureTeacher() || isImpersonatingTeacher() ? myGroups() : t.groups;
+  const subjectFixed = solo ? user()?.subject || "رياضيات" : null;
+  const teacherOpts = t.users
+    .filter((u) => u.role === "teacher")
+    .map((u) => `<option value="${u.id}">${u.name} · ${u.subject || ""}</option>`)
+    .join("");
+
+  const cards = list
+    .map((g) => {
+      const count = t.students.filter((s) => s.groupIds?.includes(g.id)).length;
+      const te = t.users.find((u) => u.id === g.teacherId);
+      return `<button data-action="open-group-detail" data-id="${g.id}" class="text-right bg-white rounded-3xl border border-line shadow-bento p-6 flex flex-col gap-3 hover:border-primary/40 hover:bg-primary-soft/40 transition w-full">
+        <div class="text-xs text-primary font-semibold">${g.subject}</div>
+        <h3 class="text-lg font-extrabold">${g.name}</h3>
+        <div class="text-sm text-mute">${count} طالب · ${money(g.fee)}${!solo ? ` · مدرس: ${te?.name || "غير معيّن"}` : ""}</div>
+        <div class="rounded-2xl bg-canvas border border-line p-3">
+          <div class="text-[11px] font-bold text-mute mb-1">المواعيد</div>
+          <div class="text-sm font-bold">${formatSchedule(g)}</div>
+          ${actingAsTeacherPortal() && !solo && !isImpersonatingTeacher() && isPureTeacher() ? `<div class="text-[11px] text-mute mt-1">المواعيد من الأدمن — اضغط لعرض الطلاب</div>` : `<div class="text-[11px] text-primary font-bold mt-1">افتح لعرض الطلاب</div>`}
+        </div>
+      </button>`;
+    })
+    .join("");
+
+  const scheduleFields = (days = ["سبت", "اثنين", "أربعاء"], time = "18:00") => `
+    <div>
+      <div class="text-xs font-bold text-mute mb-2">أيام الأسبوع</div>
+      ${scheduleDayChips(days)}
+    </div>
+    <label class="text-xs font-bold text-mute">الساعة</label>
+    <input name="time" type="time" class="field" value="${time}" dir="ltr" />`;
+
+  return shell(`
+    <div class="flex justify-between items-center gap-3 mb-6 flex-wrap">
+      <div>
+        <h1 class="text-2xl font-extrabold">المجموعات والطلاب</h1>
+        <p class="text-sm text-mute">${
+          solo
+            ? `المادة ثابتة: ${subjectFixed} — ادخل المجموعة عشان تشوف الطلاب أو تضيف`
+            : canEdit
+              ? "ادخل المجموعة تشوف طلابها — الطلاب مش في قائمة عامة"
+              : "ادخل مجموعتك تشوف مين فيها"
+        }</p>
+      </div>
+      ${canEdit ? btn("مجموعة جديدة", { "data-action": "open-add-group" }) : ""}
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">${cards || `<div class="text-sm text-mute">مفيش مجموعات.</div>`}</div>
+    ${
+      ui.modal === "add-group"
+        ? modal(
+            "مجموعة جديدة",
+            `<form data-form="add-group" class="flex flex-col gap-3">
+          <input name="name" required class="field" placeholder="${solo ? "اسم المجموعة (مثال: مجموعة ألف)" : "اسم المجموعة"}" />
+          ${
+            solo
+              ? `<div class="rounded-2xl bg-primary-soft border border-primary/15 px-4 py-3 text-sm font-bold text-primary">المادة: ${subjectFixed}
+              <input type="hidden" name="subject" value="${subjectFixed}" /></div>`
+              : `<input name="subject" required class="field" placeholder="المادة" />
+          <select name="teacherId" class="field"><option value="">مدرس المجموعة (اختياري)</option>${teacherOpts}</select>`
+          }
+          <input name="fee" type="number" required class="field" placeholder="الاشتراك الشهري" />
+          ${scheduleFields()}
+          <div class="flex gap-2 justify-end">${btn("إلغاء", { "data-action": "close-modal" }, "ghost")}${btn("حفظ", { type: "submit" })}</div>
+        </form>`
+          )
+        : ""
+    }
+  `);
+}
+
+function currentMonthName() {
+  return new Intl.DateTimeFormat("ar-EG", { month: "long" }).format(new Date());
+}
+
+function isSameDay(ts) {
+  const a = new Date(ts);
+  const b = new Date();
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+function studentSearchHits(query) {
+  const q = (query || "").trim().toLowerCase();
+  if (!q) return [];
+  return tenant().students.filter((s) => {
+    const hay = `${s.name} ${s.code} ${(s.groupIds || []).map(groupName).join(" ")}`.toLowerCase();
+    return hay.includes(q) || q.split(/\s+/).every((part) => hay.includes(part));
+  });
+}
+
+function monthAmountFor(st) {
+  if (st.feeDue > 0) return st.feeDue;
+  const g = (st.groupIds || []).map(groupById).find(Boolean);
+  return g?.fee || 0;
+}
+
+function renderF6Panel() {
+  if (!ui.f6.open) return "";
+  const hits = studentSearchHits(ui.f6.query);
+  const selected = ui.f6.selectedId ? studentById(ui.f6.selectedId) : null;
+  const month = currentMonthName();
+
+  let body = "";
+  if (ui.f6.step === "confirm" && selected) {
+    const amount = monthAmountFor(selected);
+    body = `
+      <div class="text-center mb-5">
+        <div class="text-xs font-bold text-primary bg-primary-soft inline-flex px-3 py-1 rounded-full border border-primary/15">أمر تحصيل الشهر</div>
+        <h3 class="text-xl font-extrabold mt-3">${selected.name}</h3>
+        <p class="text-sm text-mute mt-1">#${selected.code} · ${(selected.groupIds || []).map(groupName).join(" · ")}</p>
+        <div class="mt-4 text-3xl font-extrabold text-primary">${money(amount)}</div>
+        <p class="text-xs text-mute mt-2">اشتراك ${month} — بعد التأكيد هتتبعت رسالة لولي الأمر فورًا</p>
+      </div>
+      <div class="flex gap-2 justify-center">
+        ${btn("رجوع", { "data-action": "f6-back" }, "ghost")}
+        ${btn(`${icon("check")} تأكيد التحصيل`, { "data-action": "f6-confirm", "data-id": selected.id })}
+      </div>`;
+  } else {
+    body = `
+      <div class="mb-4">
+        <label class="text-xs font-bold text-mute">ابحث باسم الطالب أو الكود</label>
+        <input data-field="f6-query" value="${ui.f6.query.replaceAll('"', "&quot;")}" class="field mt-1.5" placeholder="مثال: يوسف أحمد" autofocus />
+      </div>
+      <div class="max-h-64 overflow-y-auto flex flex-col gap-2">
+        ${
+          !ui.f6.query.trim()
+            ? `<div class="text-sm text-mute text-center py-8">اكتب حرفين على الأقل…</div>`
+            : hits.length
+              ? hits
+                  .map(
+                    (s) => `<button data-action="f6-pick" data-id="${s.id}" class="text-right p-4 rounded-2xl border border-line hover:border-primary/40 hover:bg-primary-soft transition">
+              <div class="font-extrabold">${s.name}</div>
+              <div class="text-xs text-mute mt-1">#${s.code} · ${(s.groupIds || []).map(groupName).join(" · ")} · ولي الأمر <span dir="ltr">${s.parent}</span></div>
+              <div class="text-xs font-bold text-primary mt-2">مستحق تقريبي: ${money(monthAmountFor(s))}</div>
+            </button>`
+                  )
+                  .join("")
+              : `<div class="text-sm text-mute text-center py-8">مفيش نتيجة</div>`
+        }
+      </div>`;
+  }
+
+  return `<div class="fixed inset-0 z-[90] bg-black/40 flex items-start justify-center p-4 pt-[10vh]" data-action="f6-close-backdrop">
+    <div class="bg-white rounded-3xl border border-line shadow-bento w-full max-w-lg p-6" onclick="event.stopPropagation()">
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <div class="text-[11px] font-bold text-mute">اختصار F6</div>
+          <h3 class="font-extrabold text-lg">بحث طالب → أمر تحصيل الشهر</h3>
+        </div>
+        <button data-action="f6-close" class="w-8 h-8 rounded-xl hover:bg-canvas flex items-center justify-center">${icon("close")}</button>
+      </div>
+      ${body}
+    </div>
+  </div>`;
+}
+
+function renderSecretaryCollect() {
+  const t = tenant();
+  const openOrders = (t.collectOrders || []).filter((o) => o.status === "open");
+  const todayCount = (t.payments || []).filter((p) => isSameDay(p.at)).length;
+  const todaySum = (t.payments || []).filter((p) => isSameDay(p.at)).reduce((a, p) => a + p.amount, 0);
+
+  return (
+    shell(`
+    <div class="bg-white rounded-3xl p-6 border border-line shadow-bento mb-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div>
+        <div class="text-xs font-semibold text-primary bg-primary-soft inline-flex px-2.5 py-0.5 rounded-full border border-primary/15">الاستقبال · تحصيل بأمر</div>
+        <h1 class="text-2xl font-extrabold mt-2">تحصيل الشهر بسرعة</h1>
+        <p class="text-sm text-mute mt-1">اضغط <kbd class="px-1.5 py-0.5 rounded bg-canvas border border-line font-bold text-xs">F6</kbd> → ابحث عن الطالب → تأكيد. رسالة ولي الأمر تتبعت فورًا.</p>
+      </div>
+      ${btn(`${icon("search")} F6 بحث وتحصيل`, { "data-action": "f6-open" })}
+    </div>
+
+    <section class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+      ${kpi("تحصيلات النهاردة", todayCount, money(todaySum), "payments", "green")}
+      ${kpi("أوامر المدير", openOrders.length, "لسه مفتوحة", "assignment", "amber")}
+      ${kpi("تنبيهات أولياء", (t.parentAlerts || []).filter((a) => a.status === "pending").length, "محتاجة إرسال", "phone_in_talk", "rose")}
+    </section>
+
+    <h2 class="font-extrabold mb-3">أوامر من المدير (لو موجودة)</h2>
+    <div class="flex flex-col gap-3">${
+      openOrders
+        .map((o) => {
+          const st = studentById(o.studentId);
+          return `<div class="bg-white rounded-3xl border border-line shadow-bento p-5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <div class="text-xs text-mute">أمر من ${o.by}</div>
+            <div class="font-extrabold">${st?.name || "—"} · #${st?.code || ""}</div>
+            <div class="text-sm text-mute">${o.note}</div>
+            <div class="text-primary font-extrabold mt-1">${money(o.amount)}</div>
+          </div>
+          ${btn("تحصيل الآن", { "data-action": "collect-order", "data-id": o.id })}
+        </div>`;
+        })
+        .join("") || `<div class="bg-white rounded-3xl p-6 border border-line text-mute text-sm">مفيش أوامر مفتوحة من المدير — استخدمي F6 لتحصيل الشهر.</div>`
+    }</div>
+  `) + renderF6Panel()
+  );
+}
+
+function renderSecretaryJournal() {
+  const t = tenant();
+  const today = (t.payments || []).filter((p) => isSameDay(p.at)).sort((a, b) => b.at - a.at);
+  const sum = today.reduce((a, p) => a + p.amount, 0);
+  const autos = (t.messages || []).filter((m) => m.auto && isSameDay(m.at));
+
+  return shell(`
+    <div class="mb-6">
+      <h1 class="text-2xl font-extrabold">يومية النهاردة</h1>
+      <p class="text-sm text-mute">دفتر يومي: مين دفع إيه النهاردة — مش سجل طلاب كامل</p>
+    </div>
+    <section class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
+      ${kpi("عدد العمليات", today.length, "تحصيلات مسجّلة اليوم", "receipt_long")}
+      ${kpi("إجمالي الخزينة", money(sum), "مجموع النهاردة", "account_balance_wallet", "green")}
+    </section>
+    <div class="bg-white rounded-3xl border border-line shadow-bento overflow-hidden mb-6">
+      <div class="px-5 py-3 border-b border-line text-xs font-bold text-mute bg-canvas">سجل التحصيل</div>
+      ${
+        today.length
+          ? today
+              .map((p) => {
+                const st = studentById(p.studentId);
+                return `<div class="px-5 py-4 border-t border-line flex items-center justify-between gap-3">
+              <div>
+                <div class="font-bold">${st?.name || "—"} <span class="text-mute font-medium text-xs">#${st?.code || ""}</span></div>
+                <div class="text-xs text-mute mt-1">${p.note} · ${new Date(p.at).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" })} · ${p.by || ""}</div>
+              </div>
+              <div class="font-extrabold text-emerald-600">${money(p.amount)}</div>
+            </div>`;
+              })
+              .join("")
+          : `<div class="p-8 text-sm text-mute text-center">لسه مفيش تحصيل النهاردة. اضغطي F6 من تبويب التحصيل.</div>`
+      }
+    </div>
+    <h2 class="font-extrabold mb-3">رسائل السداد الأوتوماتيك النهاردة</h2>
+    <div class="flex flex-col gap-2">${
+      autos
+        .map((m) => {
+          const st = studentById(m.studentId);
+          return `<div class="bg-white rounded-2xl border border-line p-4 text-sm">
+            <div class="font-bold">${st?.name}</div>
+            <p class="text-mute mt-1">${m.text}</p>
+          </div>`;
+        })
+        .join("") || `<div class="text-sm text-mute">مفيش رسائل سداد اتبعتت النهاردة.</div>`
+    }</div>
+  `);
+}
+
+function renderSecretaryParents() {
+  const t = tenant();
+  const alerts = (t.parentAlerts || []).slice().sort((a, b) => (a.status === "pending" ? -1 : 1));
+  const typeBadge = {
+    absence: "bg-rose-50 text-rose-700 border-rose-200",
+    homework: "bg-amber-50 text-amber-700 border-amber-200",
+    exam: "bg-primary-soft text-primary border-primary/20",
+  };
+
+  return shell(`
+    <div class="mb-6">
+      <h1 class="text-2xl font-extrabold">رسائل أولياء الأمور</h1>
+      <p class="text-sm text-mute">تنبيهات جاية من داشبورد المدرس (غياب / واجب ضعيف / نتيجة) — ابعتي لو حابة. مش فورم حر.</p>
+    </div>
+    <div class="flex flex-col gap-3">${
+      alerts
+        .map((a) => {
+          const st = studentById(a.studentId);
+          const pending = a.status === "pending";
+          return `<div class="bg-white rounded-3xl border border-line shadow-bento p-5">
+            <div class="flex flex-wrap items-center gap-2 mb-2">
+              <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${typeBadge[a.type] || typeBadge.exam}">${a.title}</span>
+              <span class="text-[11px] text-mute">${a.fromTeacher}</span>
+              ${pending ? "" : `<span class="text-[11px] font-bold text-emerald-700">اتبعتت ✓</span>`}
+            </div>
+            <h3 class="font-extrabold">${st?.name || "—"} <span class="text-mute font-medium text-sm">#${st?.code || ""}</span></h3>
+            <p class="text-sm text-mute mt-1">${a.detail}</p>
+            <p class="text-xs text-mute mt-2" dir="ltr">${st?.parent || ""}</p>
+            <div class="mt-3 p-3 rounded-2xl bg-canvas border border-line text-sm leading-7">${a.suggested}</div>
+            ${
+              pending
+                ? `<div class="mt-3 flex gap-2">${btn(`${icon("send")} ابعت لولي الأمر`, { "data-action": "send-parent-alert", "data-id": a.id })}
+                ${btn("تجاهل", { "data-action": "dismiss-parent-alert", "data-id": a.id }, "ghost")}</div>`
+                : ""
+            }
+          </div>`;
+        })
+        .join("") || `<div class="bg-white rounded-3xl p-8 border border-line text-mute text-sm text-center">مفيش تنبيهات من المدرسين دلوقتي.</div>`
+    }</div>
+  `);
+}
+
+function renderCollect() {
+  if (isSecretary()) return renderSecretaryCollect();
+  const t = tenant();
+  const openOrders = t.collectOrders.filter((o) => o.status === "open");
+  const todayCount = (t.payments || []).filter((p) => isSameDay(p.at)).length;
+  const todaySum = (t.payments || []).filter((p) => isSameDay(p.at)).reduce((a, p) => a + p.amount, 0);
+  const dueList = t.students.filter((s) => s.feeDue > 0);
+
+  return shell(`
+    <div class="bg-white rounded-3xl p-6 border border-line shadow-bento mb-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div>
+        <div class="text-xs font-semibold text-primary bg-primary-soft inline-flex px-2.5 py-0.5 rounded-full border border-primary/15">${isSolo() ? "المعلم المستقل" : "مدير السنتر"} · تحصيل</div>
+        <h1 class="text-2xl font-extrabold mt-2">تحصيل ببحث سريع</h1>
+        <p class="text-sm text-mute mt-1">اضغط <kbd class="px-1.5 py-0.5 rounded bg-canvas border border-line font-bold text-xs">F6</kbd> وابحث عن الطالب اللي دفع الشهر النهاردة — زي السكرتيرة.</p>
+      </div>
+      ${btn(`${icon("search")} F6 بحث وتحصيل`, { "data-action": "f6-open" })}
+    </div>
+    <section class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+      ${kpi("تحصيلات النهاردة", todayCount, money(todaySum), "payments", "green")}
+      ${kpi("أوامر مفتوحة", openOrders.length, "لسه", "assignment", "amber")}
+      ${kpi("مستحقات", dueList.length, money(dueList.reduce((a, s) => a + s.feeDue, 0)), "account_balance_wallet", dueList.length ? "amber" : "green")}
+    </section>
+    ${
+      !isSolo()
+        ? `<h2 class="font-extrabold mb-3">أوامر للسكرتيرة</h2>
+    <div class="flex flex-col gap-3 mb-8">${
+      openOrders
+        .map((o) => {
+          const st = studentById(o.studentId);
+          return `<div class="bg-white rounded-3xl border border-line shadow-bento p-5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div><div class="text-xs text-mute">من ${o.by}</div><div class="font-extrabold">${st?.name}</div>
+          <div class="text-sm text-mute">${o.note}</div><div class="text-primary font-extrabold mt-1">${money(o.amount)}</div></div>
+          <div class="flex gap-2">${btn("تحصيل الآن", { "data-action": "collect-order", "data-id": o.id })}</div>
+        </div>`;
+        })
+        .join("") || `<div class="bg-white rounded-3xl p-6 border border-line text-mute text-sm">مفيش أوامر — استخدم F6.</div>`
+    }</div>`
+        : ""
+    }
+    <h2 class="font-extrabold mb-3">مستحقات ظاهرة</h2>
+    <div class="flex flex-col gap-2">${
+      dueList
+        .map(
+          (s) => `<div class="bg-white rounded-2xl border border-line p-4 flex justify-between gap-3 items-center">
+          <div><div class="font-bold">${s.name}</div><div class="text-xs text-mute">${money(s.feeDue)} · ${(s.groupIds || []).map(groupName).join(" · ")}</div></div>
+          <div class="flex gap-2">${btn("تحصيل", { "data-action": "quick-collect", "data-id": s.id }, "soft")}
+          ${!isSolo() ? btn("أمر سكرتيرة", { "data-action": "order-for", "data-id": s.id }, "ghost") : ""}</div></div>`
+        )
+        .join("") || `<div class="text-sm text-mute">مسدد كله.</div>`
+    }</div>
+  `);
+}
+
+function renderMessages() {
+  // صفحة طوارئ فقط — مش في الناف؛ بتظهر عند غياب أو تأخير دفع
+  const t = tenant();
+  const urgent = (t.signals || []).filter((s) => s.type === "fee" || s.type === "absence");
+  const opts = t.students.map((s) => `<option value="${s.id}">${s.name}</option>`).join("");
+  return shell(`
+    <div class="bg-amber-50 border border-amber-200 rounded-3xl p-4 mb-5 text-sm font-bold text-amber-900">
+      التواصل مش قائمة دائمة — استخدمه عند الضرورة (غياب / تأخير دفع أسبوع).
+      ${btn("رجوع ليوم المدير", { "data-nav": "home" }, "ghost")}
+    </div>
+    <h1 class="text-2xl font-extrabold mb-1">رسالة عاجلة لولي الأمر</h1>
+    ${
+      urgent.length
+        ? `<div class="flex flex-col gap-2 mb-5">${urgent
+            .map((sig) => {
+              const st = studentById(sig.studentId);
+              return `<div class="bg-white rounded-2xl border border-line p-4 flex justify-between gap-2 items-center">
+              <div><div class="font-bold text-sm">${st?.name || ""}</div><div class="text-xs text-mute">${sig.text}</div></div>
+              ${btn("جهّز رسالة", { "data-action": "msg-parent", "data-id": sig.studentId }, "soft")}
+            </div>`;
+            })
+            .join("")}</div>`
+        : `<p class="text-sm text-mute mb-5">مفيش حالات عاجلة دلوقتي.</p>`
+    }
+    <div class="bg-white rounded-3xl border border-line shadow-bento p-5 mb-6">
+      <form data-form="send-msg" class="grid grid-cols-1 md:grid-cols-[1fr_2fr_auto] gap-3 items-end">
+        <select name="studentId" required class="field">${opts}</select>
+        <input name="text" required class="field" placeholder="نص الرسالة" />
+        ${btn("إرسال", { type: "submit" })}
+      </form>
+      <div class="mt-3 flex flex-wrap gap-2">
+        ${btn("قالب: تأخير دفع أسبوع", { "data-action": "fill-month-ended" }, "ghost")}
+        ${btn("قالب: غياب", { "data-action": "fill-absence-msg" }, "ghost")}
+      </div>
+    </div>
+    <div class="flex flex-col gap-3">${
+      t.messages
+        .slice()
+        .reverse()
+        .slice(0, 8)
+        .map(
+          (m) => `<div class="bg-white rounded-3xl border border-line p-4 shadow-bento-sm">
+        <div class="font-bold text-sm">${studentById(m.studentId)?.name}</div>
+        <p class="text-sm mt-2">${m.text}</p></div>`
+        )
+        .join("") || `<div class="text-sm text-mute">مفيش رسائل.</div>`
+    }</div>
+  `);
+}
+
+function renderStaff() {
+  const t = tenant();
+  const teachers = t.users.filter((u) => u.role === "teacher");
+  const others = (t.staff || []).filter((s) => s.role !== "teacher");
+
+  return shell(`
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-6">
+      <div>
+        <h1 class="text-2xl font-extrabold">المعلمون والصلاحيات</h1>
+        <p class="text-sm text-mute">فعّل/عطّل: رفع محتوى · امتحانات · أولياء أمور · جدول طلاب بأرقامهم</p>
+      </div>
+      ${btn(`${icon("person_add")} إضافة مدرس`, { "data-action": "open-add-teacher" })}
+    </div>
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-8">${teachers
+      .map((te) => {
+        const p = teacherPerms(te);
+        return `<div class="bg-white rounded-3xl border border-line shadow-bento p-5">
+          <div class="flex items-start justify-between gap-3 mb-3">
+            <div>
+              <div class="font-extrabold">${te.name}</div>
+              <div class="text-xs text-mute mt-1">${te.subject} · ${te.email}</div>
+            </div>
+            <div class="flex gap-2">
+              ${btn("مساحته", { "data-action": "impersonate-teacher", "data-id": te.id }, "soft")}
+              ${btn("إلغاء", { "data-action": "remove-teacher", "data-id": te.id }, "danger")}
+            </div>
+          </div>
+          <form data-form="teacher-perms" data-teacher-id="${te.id}" class="flex flex-col gap-2">
+            ${Object.entries(PERM_LABELS)
+              .map(
+                ([k, lab]) => `<label class="flex items-center justify-between gap-3 rounded-2xl bg-canvas border border-line px-3 py-2.5 text-sm font-semibold">
+                <span>${lab}</span>
+                <input type="checkbox" name="${k}" class="accent-[#2F6BFF] w-4 h-4" ${p[k] ? "checked" : ""} data-action="toggle-perm" data-id="${te.id}" data-perm="${k}" />
+              </label>`
+              )
+              .join("")}
+          </form>
+          <div class="text-[11px] text-mute mt-3">جدول الطلاب بأرقام أولياء الأمور يظهر داخل مجموعات المدرس لما تكون صلاحية الـ roster مفعّلة.</div>
+        </div>`;
+      })
+      .join("") || `<div class="text-sm text-mute">مفيش مدرسين.</div>`}</div>
+    <h2 class="font-extrabold mb-3">طاقم آخر</h2>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">${others
+      .map(
+        (s) => `<div class="bg-white rounded-3xl border border-line shadow-bento p-5">
+        <div class="font-extrabold">${s.name}</div>
+        <div class="text-xs text-mute mt-1">${s.title}</div>
+      </div>`
+      )
+      .join("")}</div>
+    ${
+      ui.modal === "add-teacher"
+        ? modal(
+            "إضافة مدرس",
+            `<form data-form="add-teacher" class="flex flex-col gap-3">
+          <input name="name" required class="field" placeholder="اسم المدرس" />
+          <input name="subject" required class="field" placeholder="المادة" />
+          <input name="email" required class="field" placeholder="إيميل الدخول" dir="ltr" />
+          <input name="password" class="field" placeholder="باسورد (افتراضي Teacher123!)" dir="ltr" />
+          ${Object.entries(PERM_LABELS)
+            .map(
+              ([k, lab]) => `<label class="flex items-center gap-2 text-sm font-semibold">
+              <input type="checkbox" name="perm_${k}" value="1" class="accent-[#2F6BFF]" checked /> ${lab}
+            </label>`
+            )
+            .join("")}
+          <div class="flex gap-2 justify-end">${btn("إلغاء", { "data-action": "close-modal" }, "ghost")}${btn("حفظ", { type: "submit" })}</div>
+        </form>`
+          )
+        : ""
+    }
+  `);
+}
+
+/* ───────── auth + actions ───────── */
+function findUserByEmail(email) {
+  for (const t of Object.values(store.tenants)) {
+    const u = t.users.find((x) => x.email.toLowerCase() === email.toLowerCase());
+    if (u) return { tenant: t, user: u };
+  }
+  return null;
+}
+
+function defaultRouteFor(u, t) {
+  if (u.role === "secretary") return "collect";
+  if (u.role === "student") return "home";
+  if (u.role === "teacher") return "home";
+  if (u.role === "owner") return "home";
+  return "home";
+}
+
+function login(email, password) {
+  const hit = findUserByEmail(email);
+  if (!hit || hit.user.password !== password) {
+    toast("بيانات الدخول مش صحيحة", "warn");
+    return;
+  }
+  store.session = { tenantId: hit.tenant.id, userId: hit.user.id };
+  store.route = defaultRouteFor(hit.user, hit.tenant);
+  store.studentExamId = null;
+  store.impersonateTeacherId = null;
+  ui.groupDetailId = null;
+  persist();
+  toast(`أهلًا ${hit.user.name}`);
+  render();
+}
+
+function logout() {
+  store.session = null;
+  store.impersonateTeacherId = null;
+  ui.mobileNav = false;
+  ui.groupDetailId = null;
+  store.studentExamId = null;
+  persist();
+  toast("تم تسجيل الخروج");
+  render();
+}
+
+function resetDemo() {
+  localStorage.removeItem(STORE_KEY);
+  store = seedStore();
+  store.impersonateTeacherId = null;
+  ui.modal = null;
+  ui.groupDetailId = null;
+  persist();
+  toast("تم تصفير الديمو");
+  render();
+}
+
+function mockAIReply(question) {
+  const t = tenant();
+  const notes = contentForStudent(t.notes);
+  const hint = notes[0]?.body || "راجع مذكرات مجموعتك";
+  return `تلخيص سريع بناءً على مذكراتك: ${hint.slice(0, 120)}…\n\nبخصوص سؤالك «${question}»: ركّز على التعريف → مثال → تدريب. (رد تجريبي محلي)`;
+}
+
+/* ───────── router ───────── */
+function render() {
+  ensureFieldStyle();
+  const app = document.getElementById("app");
+  if (!session()) {
+    app.innerHTML = renderLogin();
+    bind();
+    return;
+  }
+
+  // clamp routes per role
+  const allowed = new Set(navItems().map((n) => n.id));
+  if (actingAsTeacherPortal()) allowed.add("exam-builder");
+  if (isOwner() && !isSolo() && !isImpersonatingTeacher()) allowed.add("messages"); // طوارئ فقط
+  if (!allowed.has(store.route)) store.route = navItems()[0].id;
+
+  let view = "";
+  if (isStudent()) {
+    const map = {
+      home: renderStudentHome,
+      videos: renderStudentVideos,
+      notes: renderStudentNotes,
+      exams: renderStudentExams,
+      announce: renderAnnounce,
+      ai: renderStudentAI,
+    };
+    view = (map[store.route] || renderStudentHome)();
+  } else if (isSecretary()) {
+    const map = {
+      collect: renderSecretaryCollect,
+      journal: renderSecretaryJournal,
+      parents: renderSecretaryParents,
+    };
+    view = (map[store.route] || renderSecretaryCollect)();
+  } else if (actingAsTeacherPortal()) {
+    const map = {
+      home: renderTeacherHome,
+      content: renderTeacherContent,
+      announce: renderAnnounce,
+      assign: renderAssign,
+      exams: renderTeacherExams,
+      "exam-builder": renderExamBuilder,
+      collect: renderCollect,
+      groups: renderGroups,
+    };
+    view = (map[store.route] || renderTeacherHome)();
+  } else {
+    const map = {
+      home: renderAdminHome,
+      supervise: renderSupervise,
+      groups: renderGroups,
+      collect: renderCollect,
+      messages: renderMessages,
+      staff: renderStaff,
+    };
+    view = (map[store.route] || renderAdminHome)();
+  }
+
+  app.innerHTML = view;
+  bind();
+}
+
+function bind() {
+  document.querySelectorAll("[data-nav]").forEach((el) => {
+    el.addEventListener("click", () => {
+      store.route = el.getAttribute("data-nav");
+      store.studentExamId = null;
+      ui.mobileNav = false;
+      ui.modal = null;
+      ui.groupDetailId = null;
+      if (store.route !== "exam-builder") ui.examBuilder = null;
+      persist();
+      render();
+    });
+  });
+
+  document.querySelectorAll("[data-action]").forEach((el) => {
+    el.addEventListener("click", (e) => {
+      const action = el.getAttribute("data-action");
+      const id = el.getAttribute("data-id");
+      const t = tenant();
+
+      if (action === "logout") return logout();
+      if (action === "reset") {
+        if (confirm("تصفير الديمو؟")) resetDemo();
+        return;
+      }
+      if (action === "toggle-nav") {
+        ui.mobileNav = !ui.mobileNav;
+        render();
+        return;
+      }
+      if (action === "fill-account") {
+        ui.loginEmail = el.getAttribute("data-email");
+        ui.loginPassword = el.getAttribute("data-password");
+        render();
+        return;
+      }
+      if (action === "close-modal" || action === "close-modal-backdrop") {
+        if (action === "close-modal-backdrop" && e.target !== el) return;
+        ui.modal = null;
+        ui.scheduleGroupId = null;
+        render();
+        return;
+      }
+      if (action === "open-add-student") {
+        ui.modal = "add-student";
+        render();
+        return;
+      }
+      if (action === "open-add-group") {
+        ui.modal = "add-group";
+        ui.scheduleGroupId = null;
+        render();
+        return;
+      }
+      if (action === "open-add-teacher") {
+        ui.modal = "add-teacher";
+        render();
+        return;
+      }
+      if (action === "open-group-detail") {
+        ui.groupDetailId = id;
+        ui.modal = null;
+        store.route = "groups";
+        persist();
+        render();
+        return;
+      }
+      if (action === "close-group-detail") {
+        ui.groupDetailId = null;
+        ui.modal = null;
+        render();
+        return;
+      }
+      if (action === "impersonate-teacher") {
+        const te = t.users.find((u) => u.id === id && u.role === "teacher");
+        if (!te || !isOwner() || isSolo()) return;
+        store.impersonateTeacherId = te.id;
+        store.route = "home";
+        ui.groupDetailId = null;
+        ui.modal = null;
+        persist();
+        toast(`دخلت مساحة ${te.name}`);
+        render();
+        return;
+      }
+      if (action === "stop-impersonate") {
+        store.impersonateTeacherId = null;
+        store.route = "supervise";
+        ui.examBuilder = null;
+        ui.groupDetailId = null;
+        persist();
+        toast("رجعت لإدارة السنتر");
+        render();
+        return;
+      }
+      if (action === "remove-teacher") {
+        const te = t.users.find((u) => u.id === id && u.role === "teacher");
+        if (!te || !confirm(`إلغاء المدرس ${te.name}؟`)) return;
+        t.groups.forEach((g) => {
+          if (g.teacherId === id) g.teacherId = null;
+        });
+        t.users = t.users.filter((u) => u.id !== id);
+        t.staff = (t.staff || []).filter((s) => s.id !== id);
+        if (store.impersonateTeacherId === id) store.impersonateTeacherId = null;
+        persist();
+        toast("اتلغى المدرس");
+        render();
+        return;
+      }
+      if (action === "toggle-perm") {
+        const te = t.users.find((u) => u.id === id && u.role === "teacher");
+        const perm = el.getAttribute("data-perm");
+        if (!te || !perm) return;
+        te.perms = { ...teacherPerms(te), [perm]: !!el.checked };
+        persist();
+        toast(el.checked ? `اتفعّلت: ${PERM_LABELS[perm]}` : `اتعطّلت: ${PERM_LABELS[perm]}`);
+        return;
+      }
+      if (action === "fill-absence-msg") {
+        const form = document.querySelector('[data-form="send-msg"]');
+        if (!form) return;
+        const st = studentById(form.studentId.value);
+        form.text.value = st
+          ? `أستاذ/ة ولي أمر ${st.name}: نبلغكم بغياب الطالب/ة عن الحصة اليوم. برجاء المتابعة.`
+          : "نبلغكم بغياب الطالب عن الحصة.";
+        return;
+      }
+      if (action === "open-edit-schedule") {
+        if (!canEditSchedules()) {
+          toast("مدرس السنتر مش بيعدّل المواعيد — الأدمن بس", "warn");
+          return;
+        }
+        ui.modal = "edit-schedule";
+        ui.scheduleGroupId = id;
+        render();
+        return;
+      }
+      if (action === "pick-hw-gallery") {
+        document.querySelector('[data-file-input="hw-gallery"]')?.click();
+        return;
+      }
+      if (action === "pick-hw-camera") {
+        document.querySelector('[data-file-input="hw-camera"]')?.click();
+        return;
+      }
+      if (action === "open-exam-manual") {
+        openExamBuilder({ source: "manual", title: "", questions: [] });
+        return;
+      }
+      if (action === "open-exam-ai") {
+        const qs = aiGenerateExamQuestions(user()?.subject);
+        openExamBuilder({ source: "ai", title: `امتحان ${user()?.subject || ""} — مسودة AI`, questions: qs, body: questionsToWordBody(qs) });
+        return;
+      }
+      if (action === "close-exam-builder") {
+        ui.examBuilder = null;
+        store.route = "exams";
+        persist();
+        render();
+        return;
+      }
+      if (action === "edit-exam-builder") {
+        const exam = t.exams.find((x) => x.id === id);
+        if (!exam) return;
+        openExamBuilder({
+          source: "manual",
+          title: exam.title,
+          groupId: exam.groupIds?.[0] || "",
+          due: exam.due || "",
+          videoId: exam.videoId || "",
+          questions: exam.questions || [],
+          body: exam.body || questionsToWordBody(exam.questions || []),
+          editId: exam.id,
+        });
+        return;
+      }
+      if (action === "ai-fill-exam") {
+        if (!ui.examBuilder) return;
+        const qs = aiGenerateExamQuestions(user()?.subject);
+        ui.examBuilder.questions = qs;
+        ui.examBuilder.body = questionsToWordBody(qs);
+        ui.examBuilder.source = "ai";
+        if (!ui.examBuilder.title) ui.examBuilder.title = `امتحان ${user()?.subject || ""} — مسودة AI`;
+        toast("الـ AI جهّز مسودة — عدّل قبل الاعتماد");
+        render();
+        return;
+      }
+      if (action === "assign-to-exam") {
+        const form = document.querySelector('[data-form="add-assign"]');
+        if (!form) return;
+        const fd = new FormData(form);
+        const title = String(fd.get("title") || "").trim();
+        const videoId = String(fd.get("videoId") || "");
+        const groupId = String(fd.get("groupId") || "");
+        const due = String(fd.get("due") || "");
+        if (!title || !videoId || !groupId || !due) {
+          toast("كمّل العنوان والفيديو والمجموعة والديدلاين", "warn");
+          return;
+        }
+        openExamBuilder({ source: "manual", title, videoId, groupId, due, questions: [] });
+        return;
+      }
+      if (action === "remove-student") {
+        t.students = t.students.filter((s) => s.id !== id);
+        persist();
+        toast("اتشال الطالب");
+        render();
+        return;
+      }
+      if (action === "remove-group") {
+        if (t.students.some((s) => s.groupIds?.includes(id))) {
+          toast("انقل الطلاب الأول", "warn");
+          return;
+        }
+        t.groups = t.groups.filter((g) => g.id !== id);
+        persist();
+        toast("اتشالت المجموعة");
+        render();
+        return;
+      }
+      if (action === "msg-parent") {
+        store.route = "messages";
+        persist();
+        render();
+        const form = document.querySelector('[data-form="send-msg"]');
+        const st = studentById(id);
+        if (form && st) {
+          form.studentId.value = id;
+          form.text.value = `أستاذ/ة ولي أمر ${st.name}: نبلغكم أن اشتراك هذا الشهر انتهى النهاردة.`;
+        }
+        return;
+      }
+      if (action === "fill-month-ended") {
+        const form = document.querySelector('[data-form="send-msg"]');
+        if (!form) return;
+        const st = studentById(form.studentId.value);
+        form.text.value = st
+          ? `أستاذ/ة ولي أمر ${st.name}: الشهر انتهى النهاردة — برجاء تجديد الاشتراك.`
+          : "الشهر انتهى النهاردة.";
+        return;
+      }
+      if (action === "quick-collect") {
+        const st = studentById(id);
+        if (!st || !isOwner()) return;
+        const amount = st.feeDue || 0;
+        if (!amount) return toast("مفيش مستحق", "warn");
+        st.feeDue = 0;
+        t.payments.push({ id: uid(), studentId: id, amount, note: "تحصيل مباشر", at: Date.now() });
+        t.signals = t.signals.filter((s) => !(s.studentId === id && s.type === "fee"));
+        persist();
+        toast(`تم تحصيل ${money(amount)}`);
+        render();
+        return;
+      }
+      if (action === "order-for") {
+        const st = studentById(id);
+        if (!st || !isOwner()) return;
+        t.collectOrders.push({
+          id: uid(),
+          studentId: id,
+          amount: st.feeDue || 0,
+          note: "أمر إداري",
+          by: user().name,
+          status: "open",
+          createdAt: Date.now(),
+        });
+        persist();
+        toast("اتعمل أمر للسكرتيرة");
+        render();
+        return;
+      }
+      if (action === "collect-order") {
+        const o = t.collectOrders.find((x) => x.id === id);
+        if (!o) return;
+        o.status = "paid";
+        const st = studentById(o.studentId);
+        if (st) st.feeDue = Math.max(0, st.feeDue - o.amount);
+        t.payments.push({
+          id: uid(),
+          studentId: o.studentId,
+          amount: o.amount,
+          note: o.note,
+          at: Date.now(),
+          by: user().name,
+          kind: "order",
+        });
+        if (st) {
+          t.messages.push({
+            id: uid(),
+            studentId: st.id,
+            text: `تم سداد مبلغ ${money(o.amount)} اليوم من خلال الاستقبال (${o.note}).`,
+            at: Date.now(),
+            by: user().name,
+            auto: true,
+          });
+        }
+        persist();
+        toast("تم التحصيل + رسالة لولي الأمر");
+        render();
+        return;
+      }
+      if (action === "f6-open") {
+        ui.f6 = { open: true, query: "", selectedId: null, step: "search" };
+        render();
+        queueMicrotask(() => document.querySelector('[data-field="f6-query"]')?.focus());
+        return;
+      }
+      if (action === "f6-close" || action === "f6-close-backdrop") {
+        if (action === "f6-close-backdrop" && e.target !== el) return;
+        ui.f6 = { open: false, query: "", selectedId: null, step: "search" };
+        render();
+        return;
+      }
+      if (action === "f6-pick") {
+        ui.f6.selectedId = id;
+        ui.f6.step = "confirm";
+        render();
+        return;
+      }
+      if (action === "f6-back") {
+        ui.f6.step = "search";
+        ui.f6.selectedId = null;
+        render();
+        queueMicrotask(() => document.querySelector('[data-field="f6-query"]')?.focus());
+        return;
+      }
+      if (action === "f6-confirm") {
+        const st = studentById(id);
+        if (!st || !canUseF6Collect()) return;
+        const amount = monthAmountFor(st);
+        if (!amount) {
+          toast("مفيش مبلغ مستحق ظاهر", "warn");
+          return;
+        }
+        const month = currentMonthName();
+        st.feeDue = 0;
+        if (!st.paidMonths.includes(month)) st.paidMonths.push(month);
+        t.payments.push({
+          id: uid(),
+          studentId: st.id,
+          amount,
+          note: `تحصيل شهر ${month}`,
+          at: Date.now(),
+          by: user().name,
+          kind: "month",
+        });
+        t.messages.push({
+          id: uid(),
+          studentId: st.id,
+          text: `تم سداد اشتراك شهر ${month} اليوم للطالب/ة ${st.name}.`,
+          at: Date.now(),
+          by: user().name,
+          auto: true,
+        });
+        t.signals = (t.signals || []).filter((s) => !(s.studentId === st.id && s.type === "fee"));
+        (t.collectOrders || []).forEach((o) => {
+          if (o.studentId === st.id && o.status === "open") o.status = "paid";
+        });
+        ui.f6 = { open: false, query: "", selectedId: null, step: "search" };
+        persist();
+        toast(`تم تحصيل ${money(amount)} + رسالة لولي الأمر`);
+        render();
+        return;
+      }
+      if (action === "send-parent-alert") {
+        const alert = (t.parentAlerts || []).find((a) => a.id === id);
+        if (!alert || alert.status !== "pending") return;
+        const st = studentById(alert.studentId);
+        alert.status = "sent";
+        t.messages.push({
+          id: uid(),
+          studentId: alert.studentId,
+          text: alert.suggested,
+          at: Date.now(),
+          by: user().name,
+          auto: false,
+          fromAlert: alert.id,
+        });
+        persist();
+        toast(`اتبعتت لولي أمر ${st?.name || ""}`);
+        render();
+        return;
+      }
+      if (action === "dismiss-parent-alert") {
+        const alert = (t.parentAlerts || []).find((a) => a.id === id);
+        if (!alert) return;
+        alert.status = "dismissed";
+        persist();
+        toast("اتجاهل التنبيه");
+        render();
+        return;
+      }
+      if (action === "del-video") {
+        t.videos = t.videos.filter((v) => v.id !== id);
+        persist();
+        render();
+        return;
+      }
+      if (action === "del-note") {
+        t.notes = t.notes.filter((n) => n.id !== id);
+        persist();
+        render();
+        return;
+      }
+      if (action === "del-assign") {
+        t.assignments = t.assignments.filter((a) => a.id !== id);
+        persist();
+        render();
+        return;
+      }
+      if (action === "del-exam") {
+        t.exams = t.exams.filter((e) => e.id !== id);
+        persist();
+        render();
+        return;
+      }
+      if (action === "toggle-exam") {
+        const ex = t.exams.find((e) => e.id === id);
+        if (ex) ex.published = !ex.published;
+        persist();
+        render();
+        return;
+      }
+      if (action === "watch-video") {
+        const st = linkedStudent();
+        if (!st) return;
+        t.progress[st.id] ||= { watched: [], readNotes: [] };
+        if (!t.progress[st.id].watched.includes(id)) t.progress[st.id].watched.push(id);
+        persist();
+        toast("اتعلم كمشاهَد");
+        render();
+        return;
+      }
+      if (action === "read-note") {
+        const st = linkedStudent();
+        if (!st) return;
+        t.progress[st.id] ||= { watched: [], readNotes: [] };
+        if (!t.progress[st.id].readNotes.includes(id)) t.progress[st.id].readNotes.push(id);
+        persist();
+        toast("اتعلم كمقروء");
+        render();
+        return;
+      }
+      if (action === "take-exam") {
+        store.studentExamId = id;
+        store.route = "exams";
+        persist();
+        render();
+        return;
+      }
+      if (action === "cancel-exam") {
+        store.studentExamId = null;
+        persist();
+        render();
+        return;
+      }
+    });
+  });
+
+  const loginForm = document.querySelector('[data-form="login"]');
+  if (loginForm) {
+    loginForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const fd = new FormData(loginForm);
+      login(String(fd.get("email") || ""), String(fd.get("password") || ""));
+    });
+  }
+
+  const addStudent = document.querySelector('[data-form="add-student"]');
+  if (addStudent) {
+    addStudent.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const fd = new FormData(addStudent);
+      const t = tenant();
+      const sid = uid();
+      const email = String(fd.get("email") || "").trim();
+      const pass = String(fd.get("password") || "Student123!");
+      t.students.push({
+        id: sid,
+        name: String(fd.get("name")),
+        code: String(fd.get("code")),
+        groupIds: [String(fd.get("groupId"))],
+        parent: String(fd.get("parent")),
+        feeDue: Number(fd.get("feeDue") || 0),
+        paidMonths: [],
+      });
+      if (email) {
+        const uidUser = uid();
+        t.users.push({
+          id: uidUser,
+          role: "student",
+          name: String(fd.get("name")),
+          email,
+          password: pass || "Student123!",
+          studentId: sid,
+        });
+        t.students.find((s) => s.id === sid).userId = uidUser;
+      }
+      ui.modal = null;
+      persist();
+      toast("اتضاف الطالب");
+      render();
+    });
+  }
+
+  const addGroup = document.querySelector('[data-form="add-group"]');
+  if (addGroup) {
+    addGroup.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const fd = new FormData(addGroup);
+      const schedule = readScheduleFromForm(fd);
+      if (!schedule.days.length) {
+        toast("اختَر يوم واحد على الأقل للمواعيد", "warn");
+        return;
+      }
+      const subject = isSolo() ? user()?.subject || String(fd.get("subject") || "رياضيات") : String(fd.get("subject"));
+      const tid = isSolo() ? teacherId() : String(fd.get("teacherId") || "") || null;
+      const gid = uid();
+      tenant().groups.push({
+        id: gid,
+        name: String(fd.get("name")),
+        subject,
+        fee: Number(fd.get("fee") || 0),
+        sessions: 8,
+        teacherId: tid,
+        schedule,
+      });
+      if (tid) {
+        const te = tenant().users.find((u) => u.id === tid);
+        if (te) {
+          te.groupIds = [...new Set([...(te.groupIds || []), gid])];
+        }
+      }
+      if (isSolo() && user()) {
+        const u = user();
+        u.groupIds = tenant().groups.filter((g) => g.teacherId === u.id).map((g) => g.id);
+      }
+      ui.modal = null;
+      persist();
+      toast("اتضافت المجموعة بالمواعيد");
+      render();
+    });
+  }
+
+  const addTeacher = document.querySelector('[data-form="add-teacher"]');
+  if (addTeacher) {
+    addTeacher.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const fd = new FormData(addTeacher);
+      const email = String(fd.get("email") || "").trim().toLowerCase();
+      if (findUserByEmail(email)) {
+        toast("الإيميل مستخدم قبل كده", "warn");
+        return;
+      }
+      const perms = { ...DEFAULT_TEACHER_PERMS };
+      Object.keys(PERM_LABELS).forEach((k) => {
+        perms[k] = fd.get(`perm_${k}`) === "1";
+      });
+      const id = uid();
+      const name = String(fd.get("name"));
+      const subject = String(fd.get("subject"));
+      tenant().users.push({
+        id,
+        role: "teacher",
+        name,
+        email,
+        password: String(fd.get("password") || "Teacher123!"),
+        subject,
+        groupIds: [],
+        perms,
+      });
+      tenant().staff.push({ id, name, title: `مدرس ${subject}`, role: "teacher", active: true });
+      ui.modal = null;
+      persist();
+      toast("اتضاف المدرس");
+      render();
+    });
+  }
+
+  const assignGroupTeacher = document.querySelector('[data-form="assign-group-teacher"]');
+  if (assignGroupTeacher) {
+    assignGroupTeacher.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const fd = new FormData(assignGroupTeacher);
+      const gid = String(fd.get("groupId"));
+      const tid = String(fd.get("teacherId") || "") || null;
+      const g = tenant().groups.find((x) => x.id === gid);
+      if (!g) return;
+      const prev = g.teacherId;
+      g.teacherId = tid;
+      if (prev) {
+        const oldTe = tenant().users.find((u) => u.id === prev);
+        if (oldTe) oldTe.groupIds = (oldTe.groupIds || []).filter((x) => x !== gid);
+      }
+      if (tid) {
+        const te = tenant().users.find((u) => u.id === tid);
+        if (te) te.groupIds = [...new Set([...(te.groupIds || []), gid])];
+      }
+      persist();
+      toast("اتربط المدرس بالمجموعة");
+      render();
+    });
+  }
+
+  const editSchedule = document.querySelector('[data-form="edit-schedule"]');
+  if (editSchedule) {
+    editSchedule.addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (!canEditSchedules()) {
+        toast("غير مسموح", "warn");
+        return;
+      }
+      const fd = new FormData(editSchedule);
+      const gid = String(fd.get("groupId"));
+      const schedule = readScheduleFromForm(fd);
+      if (!schedule.days.length) {
+        toast("اختَر يوم واحد على الأقل", "warn");
+        return;
+      }
+      const g = tenant().groups.find((x) => x.id === gid);
+      if (!g) return;
+      g.schedule = schedule;
+      ui.modal = null;
+      ui.scheduleGroupId = null;
+      persist();
+      toast("اتحفظت المواعيد");
+      render();
+    });
+  }
+
+  // drag & drop / browse labels for content upload
+  document.querySelectorAll("[data-file-input]").forEach((input) => {
+    const key = input.getAttribute("data-file-input");
+    const label = document.querySelector(`[data-file-label="${key}"]`);
+    const zone = document.querySelector(`[data-dropzone="${key}"]`);
+    const setName = (file) => {
+      if (label) label.textContent = file ? file.name : "مفيش ملف متختار";
+    };
+    input.addEventListener("change", () => setName(input.files?.[0]));
+    if (zone) {
+      ["dragenter", "dragover"].forEach((ev) =>
+        zone.addEventListener(ev, (e) => {
+          e.preventDefault();
+          zone.classList.add("drag");
+        })
+      );
+      ["dragleave", "drop"].forEach((ev) =>
+        zone.addEventListener(ev, (e) => {
+          e.preventDefault();
+          zone.classList.remove("drag");
+        })
+      );
+      zone.addEventListener("drop", (e) => {
+        const file = e.dataTransfer?.files?.[0];
+        if (!file) return;
+        const dt = new DataTransfer();
+        dt.items.add(file);
+        input.files = dt.files;
+        setName(file);
+      });
+    }
+  });
+
+  const addVideo = document.querySelector('[data-form="add-video"]');
+  if (addVideo) {
+    addVideo.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const fd = new FormData(addVideo);
+      const file = addVideo.querySelector('[data-file-input="video"]')?.files?.[0];
+      tenant().videos.unshift({
+        id: uid(),
+        title: String(fd.get("title")),
+        desc: String(fd.get("desc") || ""),
+        fileName: file?.name || "",
+        teacherId: teacherId(),
+        groupIds: [String(fd.get("groupId"))],
+        createdAt: Date.now(),
+      });
+      persist();
+      toast(file ? `اترفع: ${file.name}` : "اترفع الفيديو (محاكاة)");
+      render();
+    });
+  }
+
+  const addNote = document.querySelector('[data-form="add-note"]');
+  if (addNote) {
+    addNote.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const fd = new FormData(addNote);
+      const file = addNote.querySelector('[data-file-input="note"]')?.files?.[0];
+      const body = String(fd.get("body") || "").trim() || (file ? `ملف مرفق: ${file.name}` : "");
+      if (!body) {
+        toast("اكتب وصف أو اختَر ملف للمذكرة", "warn");
+        return;
+      }
+      tenant().notes.unshift({
+        id: uid(),
+        title: String(fd.get("title")),
+        body,
+        fileName: file?.name || "",
+        teacherId: teacherId(),
+        groupIds: [String(fd.get("groupId"))],
+        createdAt: Date.now(),
+      });
+      persist();
+      toast(file ? `اترفعت: ${file.name}` : "اترفعت المذكرة");
+      render();
+    });
+  }
+
+  const addAnnounce = document.querySelector('[data-form="add-announce"]');
+  if (addAnnounce) {
+    addAnnounce.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const fd = new FormData(addAnnounce);
+      tenant().announcements.unshift({
+        id: uid(),
+        title: String(fd.get("title")),
+        body: String(fd.get("body")),
+        teacherId: teacherId(),
+        groupIds: [String(fd.get("groupId"))],
+        createdAt: Date.now(),
+      });
+      persist();
+      toast("اتنشر الإعلان");
+      render();
+    });
+  }
+
+  const addAssign = document.querySelector('[data-form="add-assign"]');
+  if (addAssign) {
+    addAssign.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const fd = new FormData(addAssign);
+      const videoId = String(fd.get("videoId") || "");
+      if (!videoId) {
+        toast("اختَر الفيديو التابع للواجب", "warn");
+        return;
+      }
+      tenant().assignments.unshift({
+        id: uid(),
+        type: "video",
+        title: String(fd.get("title")),
+        teacherId: teacherId(),
+        groupIds: [String(fd.get("groupId"))],
+        refId: videoId,
+        due: String(fd.get("due") || ""),
+      });
+      persist();
+      toast("اتنزل واجب المشاهدة على المجموعة");
+      render();
+    });
+  }
+
+  const addPhotoHw = document.querySelector('[data-form="add-photo-hw"]');
+  if (addPhotoHw) {
+    const syncHwLabel = () => {
+      const gal = addPhotoHw.querySelector('[data-file-input="hw-gallery"]')?.files?.[0];
+      const cam = addPhotoHw.querySelector('[data-file-input="hw-camera"]')?.files?.[0];
+      const label = document.querySelector('[data-file-label="hw-gallery"]');
+      const file = cam || gal;
+      if (label) label.textContent = file ? file.name : "مفيش ملف متختار";
+    };
+    addPhotoHw.querySelectorAll("[data-file-input]").forEach((inp) => {
+      inp.addEventListener("change", syncHwLabel);
+    });
+    addPhotoHw.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const fd = new FormData(addPhotoHw);
+      const gal = addPhotoHw.querySelector('[data-file-input="hw-gallery"]')?.files?.[0];
+      const cam = addPhotoHw.querySelector('[data-file-input="hw-camera"]')?.files?.[0];
+      const file = cam || gal;
+      if (!file) {
+        toast("اختَر صورة/PDF أو صوّر بالكاميرا", "warn");
+        return;
+      }
+      const title = String(fd.get("title"));
+      const groupId = String(fd.get("groupId"));
+      const due = String(fd.get("due") || "");
+      const asgId = uid();
+      tenant().assignments.unshift({
+        id: asgId,
+        type: "photo",
+        title,
+        teacherId: teacherId(),
+        groupIds: [groupId],
+        refId: asgId,
+        fileName: file.name,
+        due,
+      });
+      tenant().announcements.unshift({
+        id: uid(),
+        title: `واجب جديد: ${title}`,
+        body: `تم إنزال واجب مصوّر/PDF للمجموعة (${file.name})${due ? ` — قبل ${due}` : ""}. افتح الواجبات في بوابتك.`,
+        teacherId: teacherId(),
+        groupIds: [groupId],
+        createdAt: Date.now(),
+        kind: "homework",
+      });
+      persist();
+      toast("اتنزل الواجب على المجموعة + الإعلانات");
+      render();
+    });
+  }
+
+  const examBuilderForm = document.querySelector('[data-form="exam-builder"]');
+  if (examBuilderForm) {
+    examBuilderForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const fd = new FormData(examBuilderForm);
+      const publish = e.submitter?.getAttribute("data-publish") === "1";
+      const title = String(fd.get("title") || "").trim();
+      const groupId = String(fd.get("groupId") || "");
+      const due = String(fd.get("due") || "");
+      const videoId = String(fd.get("videoId") || "");
+      const body = String(fd.get("body") || "");
+      if (!title || !groupId) {
+        toast("العنوان والمجموعة مطلوبين", "warn");
+        return;
+      }
+      const questions =
+        ui.examBuilder?.questions?.length > 0
+          ? ui.examBuilder.questions
+          : [{ q: body.slice(0, 120) || title, options: ["أ", "ب", "ج", "د"], answer: 0 }];
+      const editId = ui.examBuilder?.editId;
+      const payload = {
+        title,
+        teacherId: teacherId(),
+        groupIds: [groupId],
+        due,
+        videoId: videoId || null,
+        body,
+        published: publish,
+        questions,
+      };
+      if (editId) {
+        const idx = tenant().exams.findIndex((x) => x.id === editId);
+        if (idx >= 0) tenant().exams[idx] = { ...tenant().exams[idx], ...payload };
+      } else {
+        const examId = uid();
+        tenant().exams.unshift({ id: examId, ...payload });
+        if (videoId) {
+          tenant().assignments.unshift({
+            id: uid(),
+            type: "quiz",
+            title,
+            teacherId: teacherId(),
+            groupIds: [groupId],
+            refId: examId,
+            due,
+            videoId,
+          });
+        }
+      }
+      ui.examBuilder = null;
+      store.route = "exams";
+      persist();
+      toast(publish ? "اتعتمد الامتحان واتنشر للمجموعة" : "اتحفظت المسودة");
+      render();
+    });
+  }
+
+  const submitExam = document.querySelector('[data-form="submit-exam"]');
+  if (submitExam) {
+    submitExam.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const t = tenant();
+      const exam = t.exams.find((x) => x.id === store.studentExamId);
+      const st = linkedStudent();
+      if (!exam || !st) return;
+      const answers = exam.questions.map((_, i) => {
+        const checked = submitExam.querySelector(`input[name="q${i}"]:checked`);
+        return checked ? Number(checked.value) : -1;
+      });
+      let score = 0;
+      exam.questions.forEach((q, i) => {
+        if (answers[i] === q.answer) score += 1;
+      });
+      t.submissions = t.submissions.filter((s) => !(s.examId === exam.id && s.studentId === st.id));
+      t.submissions.push({ id: uid(), examId: exam.id, studentId: st.id, score, max: exam.questions.length, answers, at: Date.now() });
+      store.studentExamId = null;
+      persist();
+      toast(`اتسلم — درجتك ${score}/${exam.questions.length}`);
+      render();
+    });
+  }
+
+  const aiChat = document.querySelector('[data-form="ai-chat"]');
+  if (aiChat) {
+    aiChat.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const fd = new FormData(aiChat);
+      const text = String(fd.get("text") || "").trim();
+      if (!text) return;
+      const t = tenant();
+      const st = linkedStudent();
+      const key = st?.id || user().id;
+      t.aiChats[key] ||= [];
+      t.aiChats[key].push({ role: "user", text });
+      t.aiChats[key].push({ role: "bot", text: mockAIReply(text) });
+      persist();
+      render();
+    });
+  }
+
+  const sendMsg = document.querySelector('[data-form="send-msg"]');
+  if (sendMsg) {
+    sendMsg.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const fd = new FormData(sendMsg);
+      tenant().messages.push({
+        id: uid(),
+        studentId: String(fd.get("studentId")),
+        text: String(fd.get("text")),
+        at: Date.now(),
+        by: user().name,
+      });
+      persist();
+      toast("اتبعتت الرسالة (محاكاة)");
+      render();
+    });
+  }
+
+  const f6q = document.querySelector('[data-field="f6-query"]');
+  if (f6q) {
+    f6q.addEventListener("input", () => {
+      ui.f6.query = f6q.value;
+      const pos = f6q.selectionStart;
+      render();
+      const again = document.querySelector('[data-field="f6-query"]');
+      if (again) {
+        again.focus();
+        again.setSelectionRange(pos, pos);
+      }
+    });
+    f6q.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        const hits = studentSearchHits(ui.f6.query);
+        if (hits[0]) {
+          ui.f6.selectedId = hits[0].id;
+          ui.f6.step = "confirm";
+          render();
+        }
+      }
+    });
+  }
+}
+
+if (!window.__educoreF6Bound) {
+  window.__educoreF6Bound = true;
+  document.addEventListener("keydown", (e) => {
+    if (!session() || !canUseF6Collect() || isImpersonatingTeacher()) return;
+    if (e.key === "F6") {
+      e.preventDefault();
+      ui.f6 = { open: true, query: "", selectedId: null, step: "search" };
+      if (store.route !== "collect") store.route = "collect";
+      persist();
+      render();
+      queueMicrotask(() => document.querySelector('[data-field="f6-query"]')?.focus());
+    }
+    if (e.key === "Escape" && ui.f6.open) {
+      ui.f6 = { open: false, query: "", selectedId: null, step: "search" };
+      render();
+    }
+  });
+}
+
+render();
+
+  </script>
+</body>
+</html>

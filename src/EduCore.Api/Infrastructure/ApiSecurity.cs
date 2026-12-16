@@ -32,6 +32,20 @@ public static class ApiSecurity
     public static string? GetSessionToken(this HttpContext context, AuthOptions options) =>
         context.Request.Cookies[context.SessionCookieName(options)];
 
+    /// <summary>DEMO 1 hybrid: Bearer access token from Authorization header (API clients).</summary>
+    public static string? GetBearerAccessToken(this HttpContext context)
+    {
+        var header = context.Request.Headers.Authorization.ToString();
+        if (string.IsNullOrWhiteSpace(header) ||
+            !header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var token = header["Bearer ".Length..].Trim();
+        return string.IsNullOrWhiteSpace(token) ? null : token;
+    }
+
     public static void SetSessionCookie(this HttpContext context, string token, DateTimeOffset expiresAt, AuthOptions options)
     {
         context.Response.Cookies.Append(context.SessionCookieName(options), token, new CookieOptions
@@ -115,6 +129,15 @@ public static class ApiSecurity
     public static RouteHandlerBuilder RequirePermission(this RouteHandlerBuilder builder, string permission) =>
         builder.AddEndpointFilter(new PermissionFilter(permission));
 
+    /// <summary>
+    /// Requires any one of the listed permissions (OR). Used when the service ACL
+    /// accepts multiple permission names for the same HTTP verb.
+    /// </summary>
+    public static RouteHandlerBuilder RequireAnyPermission(
+        this RouteHandlerBuilder builder,
+        params string[] permissions) =>
+        builder.AddEndpointFilter(new AnyPermissionFilter(permissions));
+
     public static RouteHandlerBuilder RequirePlatformOperator(this RouteHandlerBuilder builder) =>
         builder.AddEndpointFilter(new PlatformOperatorFilter());
 
@@ -133,6 +156,25 @@ public sealed class PermissionFilter(string permission) : IEndpointFilter
         }
 
         if (!principal.HasPermission(permission))
+        {
+            return ApiSecurity.Forbidden();
+        }
+
+        return await next(context);
+    }
+}
+
+public sealed class AnyPermissionFilter(IReadOnlyList<string> permissions) : IEndpointFilter
+{
+    public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        var principal = context.HttpContext.RequestServices.GetRequiredService<ICurrentPrincipal>();
+        if (principal.TenantId is null)
+        {
+            return ApiSecurity.Forbidden("An active tenant is required for this operation.");
+        }
+
+        if (permissions.Count == 0 || !permissions.Any(principal.HasPermission))
         {
             return ApiSecurity.Forbidden();
         }

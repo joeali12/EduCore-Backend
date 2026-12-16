@@ -3,7 +3,7 @@ namespace EduCore.Domain.Common;
 public enum UserStatus { Pending = 0, Active = 1, Disabled = 2 }
 public enum TenantType { PrivateTeacher = 1, EducationCenter = 2 }
 public enum TenantStatus { Active = 1, Suspended = 2, Terminated = 3 }
-public enum MembershipRole { Owner = 1, Secretary = 2 }
+public enum MembershipRole { Owner = 1, Secretary = 2, Teacher = 3, Student = 4 }
 public enum MembershipStatus { Invited = 1, Active = 2, Suspended = 3, Removed = 4 }
 public enum InvitationStatus { Pending = 1, Accepted = 2, Expired = 3, Revoked = 4 }
 public enum PlatformOperatorStatus { Active = 1, Disabled = 2 }

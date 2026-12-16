@@ -1,6 +1,14 @@
 using System.Threading.RateLimiting;
-using EduCore.Api.Endpoints;
+using EduCore.Api.Features.Academic.Routes;
+using EduCore.Api.Features.Auth.Routes;
+using EduCore.Api.Features.Exams.Routes;
+using EduCore.Api.Features.Finance.Routes;
+using EduCore.Api.Features.Learning.Routes;
+using EduCore.Api.Features.Platform.Routes;
+using EduCore.Api.Features.Subscriptions.Routes;
 using EduCore.Api.Infrastructure;
+using EduCore.Api.Infrastructure.Errors;
+using EduCore.Api.Infrastructure.Telemetry;
 using EduCore.Contracts.Common;
 using EduCore.Infrastructure;
 using EduCore.Infrastructure.Configuration;
@@ -9,14 +17,17 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
+using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.WebHost.ConfigureKestrel(kestrel => kestrel.Limits.MaxRequestBodySize = 50L * 1024 * 1024);
 
 ProductionSecurityConfiguration.ValidateDatabaseForEnvironment(builder.Configuration, builder.Environment);
 ProductionSecurityConfiguration.ValidateWebHostForEnvironment(builder.Configuration, builder.Environment);
 
 builder.Services.AddEduCoreInfrastructure(builder.Configuration);
+builder.Services.AddEduCoreApiFeatures();
 builder.Services.AddOpenApi("v1");
 builder.Services.AddHealthChecks()
     .AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
@@ -27,7 +38,7 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.DictionaryKeyPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;
 });
 
-var allowedOrigins = BuildAllowedOrigins(builder.Configuration);
+var allowedOrigins = BuildAllowedOrigins(builder.Configuration, builder.Environment);
 if (allowedOrigins.Length > 0)
 {
     builder.Services.AddCors(options =>
@@ -185,14 +196,23 @@ builder.Services.AddRateLimiter(options =>
 });
 
 var otlpEndpoint = builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"];
-if (!string.IsNullOrWhiteSpace(otlpEndpoint))
-{
-    builder.Services.AddOpenTelemetry()
-        .WithTracing(tracing => tracing
-            .AddAspNetCoreInstrumentation()
-            .AddHttpClientInstrumentation()
-            .AddOtlpExporter());
-}
+builder.Services.AddOpenTelemetry()
+    .WithMetrics(metrics =>
+    {
+        metrics.AddMeter(ErrorMetrics.MeterName);
+        if (!string.IsNullOrWhiteSpace(otlpEndpoint))
+        {
+            metrics.AddOtlpExporter();
+        }
+    })
+    .WithTracing(tracing =>
+    {
+        tracing.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation();
+        if (!string.IsNullOrWhiteSpace(otlpEndpoint))
+        {
+            tracing.AddOtlpExporter();
+        }
+    });
 
 var app = builder.Build();
 
@@ -206,7 +226,7 @@ if (!app.Environment.IsDevelopment())
     app.UseHsts();
 }
 
-app.UseMiddleware<ApiExceptionMiddleware>();
+app.UseMiddleware<ErrorMonitoringMiddleware>();
 
 app.UseRouting();
 
@@ -234,34 +254,62 @@ app.MapHealthChecks("/health/ready", new HealthCheckOptions
     ResponseWriter = PublicHealthResponseWriter.WriteAsync
 }).AllowAnonymous();
 
-app.MapAuthEndpoints();
-app.MapPlatformEndpoints();
-app.MapAcademicEndpoints();
-app.MapExamEndpoints();
-app.MapFinanceEndpoints();
-app.MapSubscriptionEndpoints();
-app.MapReportingEndpoints();
-app.MapLearningEndpoints();
+app.MapAuthRoutes();
+app.MapPlatformRoutes();
+app.MapAcademicRoutes();
+app.MapExamRoutes();
+app.MapFinanceRoutes();
+app.MapSubscriptionRoutes();
+app.MapReportingRoutes();
+app.MapLearningRoutes();
 
 app.Run();
 
 static string ClientKey(HttpContext context) =>
     context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
-static string[] BuildAllowedOrigins(IConfiguration configuration)
+static string[] BuildAllowedOrigins(IConfiguration configuration, IHostEnvironment environment)
 {
     var configured = configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+    if (!environment.IsDevelopment())
+    {
+        if (configured.Length > 0)
+        {
+            return configured.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        }
+
+        var prodPublicWeb = configuration[$"{AuthOptions.SectionName}:PublicWebBaseUrl"];
+        if (Uri.TryCreate(prodPublicWeb, UriKind.Absolute, out var prodUri) &&
+            prodUri.Scheme == Uri.UriSchemeHttps)
+        {
+            return [prodUri.GetLeftPart(UriPartial.Authority)];
+        }
+
+        return [];
+    }
+
+    string[] desktop =
+    [
+        "https://tauri.localhost",
+        "http://tauri.localhost",
+        "tauri://localhost",
+        "https://asset.localhost",
+        "http://asset.localhost",
+        "https://volt-iq-drab.vercel.app",
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ];
     if (configured.Length > 0)
     {
-        return configured;
+        return configured.Concat(desktop).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
     var publicWeb = configuration[$"{AuthOptions.SectionName}:PublicWebBaseUrl"];
     if (Uri.TryCreate(publicWeb, UriKind.Absolute, out var uri) &&
         (uri.Scheme == Uri.UriSchemeHttps || uri.Host is "localhost" or "127.0.0.1"))
     {
-        return [uri.GetLeftPart(UriPartial.Authority)];
+        return desktop.Append(uri.GetLeftPart(UriPartial.Authority)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
-    return [];
+    return desktop;
 }

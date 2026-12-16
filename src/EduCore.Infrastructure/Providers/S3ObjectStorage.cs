@@ -22,7 +22,7 @@ public sealed class S3ObjectStorage(IOptions<ProviderOptions> options) : IObject
     public Task<ObjectUploadTicket> CreateUploadUrlAsync(string objectKey, string contentType, TimeSpan lifetime, CancellationToken cancellationToken)
     {
         EnsureConfigured();
-        using var client = CreateClient();
+        using var client = CreatePresignClient();
         var url = client.GetPreSignedURL(new GetPreSignedUrlRequest
         {
             BucketName = _options.Bucket,
@@ -44,7 +44,7 @@ public sealed class S3ObjectStorage(IOptions<ProviderOptions> options) : IObject
             return Task.FromResult(CreateCloudFrontSignedUrl(objectKey, lifetime));
         }
 
-        using var client = CreateClient();
+        using var client = CreatePresignClient();
         var url = client.GetPreSignedURL(new GetPreSignedUrlRequest
         {
             BucketName = _options.Bucket,
@@ -104,16 +104,20 @@ public sealed class S3ObjectStorage(IOptions<ProviderOptions> options) : IObject
         }, cancellationToken);
     }
 
-    private AmazonS3Client CreateClient()
+    private AmazonS3Client CreatePresignClient() =>
+        CreateClient(string.IsNullOrWhiteSpace(_options.PublicServiceUrl) ? _options.ServiceUrl : _options.PublicServiceUrl);
+
+    private AmazonS3Client CreateClient(string? serviceUrlOverride = null)
     {
         var config = new AmazonS3Config
         {
             RegionEndpoint = RegionEndpoint.GetBySystemName(string.IsNullOrWhiteSpace(_options.Region) ? "me-central-1" : _options.Region),
             ForcePathStyle = _options.ForcePathStyle
         };
-        if (!string.IsNullOrWhiteSpace(_options.ServiceUrl))
+        var serviceUrl = serviceUrlOverride ?? _options.ServiceUrl;
+        if (!string.IsNullOrWhiteSpace(serviceUrl))
         {
-            config.ServiceURL = _options.ServiceUrl;
+            config.ServiceURL = serviceUrl;
         }
 
         return string.IsNullOrWhiteSpace(_options.AccessKeyId) || string.IsNullOrWhiteSpace(_options.SecretAccessKey)

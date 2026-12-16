@@ -93,11 +93,66 @@ REVOKE DELETE ON
     subscriptions.invoices
 FROM educore_app;
 
+-- Class attendance may mark a scheduled session complete, but neither owners
+-- nor teachers use the runtime API to rewrite its group, title, location, or
+-- scheduled start/end times. Keep that schedule metadata read-only at SQL level.
+REVOKE UPDATE ON academic.class_sessions FROM educore_app;
+GRANT UPDATE (status) ON academic.class_sessions TO educore_app;
+
 REVOKE UPDATE, DELETE ON finance.reversals FROM educore_app;
 REVOKE UPDATE, DELETE ON finance.reversal_allocations FROM educore_app;
 
 -- Audit rows are append-only. Retention cleanup may delete expired rows, but
 -- the runtime role must not rewrite history.
 REVOKE UPDATE ON platform.audit_logs FROM educore_app;
+
+-- H-01 identity least-privilege (no blanket RLS on identity.*).
+-- Accounts are disabled via status updates; sessions are revoked via
+-- revoked_at. The runtime role must not hard-delete users or sessions, and
+-- must not truncate identity tables even if a future code path tries.
+REVOKE DELETE ON
+    identity.users,
+    identity.sessions
+FROM educore_app;
+
+REVOKE TRUNCATE ON ALL TABLES IN SCHEMA identity FROM educore_app;
+
+-- Timed retention of expired/revoked sessions is allowed only through this
+-- SECURITY DEFINER helper owned by the migrator. Direct DELETE stays revoked.
+CREATE OR REPLACE FUNCTION identity.purge_expired_sessions(p_limit integer DEFAULT 1000)
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = identity, pg_temp
+AS $$
+DECLARE
+    deleted_count integer;
+BEGIN
+    IF p_limit IS NULL OR p_limit < 1 THEN
+        RAISE EXCEPTION 'p_limit must be a positive integer';
+    END IF;
+
+    WITH expired AS (
+        SELECT id
+        FROM identity.sessions
+        WHERE (revoked_at IS NOT NULL AND revoked_at < now() - interval '30 days')
+           OR (revoked_at IS NULL AND
+               (expires_at < now() - interval '30 days' OR idle_expires_at < now() - interval '30 days'))
+        ORDER BY COALESCE(revoked_at, expires_at), id
+        LIMIT p_limit
+        FOR UPDATE SKIP LOCKED
+    )
+    DELETE FROM identity.sessions s
+    USING expired e
+    WHERE s.id = e.id;
+
+    GET DIAGNOSTICS deleted_count = ROW_COUNT;
+    RETURN deleted_count;
+END;
+$$;
+
+ALTER FUNCTION identity.purge_expired_sessions(integer) OWNER TO educore_migrator;
+REVOKE ALL ON FUNCTION identity.purge_expired_sessions(integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION identity.purge_expired_sessions(integer) TO educore_app;
 
 COMMIT;

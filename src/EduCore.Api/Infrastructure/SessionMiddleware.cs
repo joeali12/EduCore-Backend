@@ -1,7 +1,10 @@
 using EduCore.Application.Abstractions;
 using EduCore.Application.Abstractions.Services;
+using EduCore.Contracts.Auth;
+using EduCore.Domain.Common;
 using EduCore.Infrastructure.Options;
 using EduCore.Infrastructure.Persistence;
+using EduCore.Infrastructure.Services;
 using Microsoft.Extensions.Options;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,6 +17,7 @@ public sealed class SessionMiddleware(RequestDelegate next)
         IAuthService authService,
         ITenantContextAccessor tenantContext,
         EduCoreDbContext db,
+        OwnerActAsService actAs,
         IOptions<AuthOptions> authOptions)
     {
         if (HttpMethods.IsOptions(context.Request.Method))
@@ -35,27 +39,47 @@ public sealed class SessionMiddleware(RequestDelegate next)
             return;
         }
 
-        var token = context.GetSessionToken(authOptions.Value);
-        if (string.IsNullOrWhiteSpace(token))
+        var bearer = context.GetBearerAccessToken();
+        var cookieToken = context.GetSessionToken(authOptions.Value);
+        Contracts.Auth.SessionResponse? session;
+
+        if (!string.IsNullOrWhiteSpace(bearer))
+        {
+            session = await authService.ResolveBearerAsync(bearer, context.RequestAborted);
+            if (session is null)
+            {
+                await ApiSecurity.Unauthorized("The access token has expired or is no longer valid.").ExecuteAsync(context);
+                return;
+            }
+
+            // Bearer API clients are not browser cookie sessions; CSRF does not apply.
+            context.Items[ApiSecurity.SessionItemKey] = session;
+            context.Items["educore.auth_mode"] = "bearer";
+            context.Response.Headers.CacheControl = "no-store";
+        }
+        else if (!string.IsNullOrWhiteSpace(cookieToken))
+        {
+            session = await authService.ResolveSessionAsync(cookieToken, context.RequestAborted);
+            if (session is null)
+            {
+                context.ClearAuthCookies();
+                await ApiSecurity.Unauthorized("The session has expired or is no longer valid.").ExecuteAsync(context);
+                return;
+            }
+
+            context.Items[ApiSecurity.SessionItemKey] = session;
+            context.Items["educore.auth_mode"] = "cookie";
+            context.Response.Headers.CacheControl = "no-store";
+
+            if (IsUnsafe(context.Request.Method) && !context.ValidateCsrf())
+            {
+                await ApiSecurity.CsrfFailed().ExecuteAsync(context);
+                return;
+            }
+        }
+        else
         {
             await ApiSecurity.Unauthorized().ExecuteAsync(context);
-            return;
-        }
-
-        var session = await authService.ResolveSessionAsync(token, context.RequestAborted);
-        if (session is null)
-        {
-            context.ClearAuthCookies();
-            await ApiSecurity.Unauthorized("The session has expired or is no longer valid.").ExecuteAsync(context);
-            return;
-        }
-
-        context.Items[ApiSecurity.SessionItemKey] = session;
-        context.Response.Headers.CacheControl = "no-store";
-
-        if (IsUnsafe(context.Request.Method) && !context.ValidateCsrf())
-        {
-            await ApiSecurity.CsrfFailed().ExecuteAsync(context);
             return;
         }
 
@@ -63,6 +87,13 @@ public sealed class SessionMiddleware(RequestDelegate next)
         try
         {
             await SetDatabaseContextAsync(db, tenantContext, context.RequestAborted);
+            var updatedSession = await TryApplyActAsAsync(context, session, actAs, context.RequestAborted);
+            if (!ReferenceEquals(updatedSession, session))
+            {
+                session = updatedSession;
+                context.Items[ApiSecurity.SessionItemKey] = session;
+                await SetDatabaseContextAsync(db, tenantContext, context.RequestAborted);
+            }
             await next(context);
         }
         finally
@@ -84,6 +115,26 @@ public sealed class SessionMiddleware(RequestDelegate next)
     private static bool IsUnsafe(string method) =>
         HttpMethods.IsPost(method) || HttpMethods.IsPut(method) ||
         HttpMethods.IsPatch(method) || HttpMethods.IsDelete(method);
+
+    private static async Task<SessionResponse> TryApplyActAsAsync(
+        HttpContext context,
+        SessionResponse session,
+        OwnerActAsService actAs,
+        CancellationToken cancellationToken)
+    {
+        if (!context.Request.Headers.TryGetValue(OwnerActAsService.HeaderName, out var raw) ||
+            string.IsNullOrWhiteSpace(raw))
+        {
+            return session;
+        }
+
+        if (!Guid.TryParse(raw.ToString(), out var teacherUserId))
+        {
+            throw new DomainException("INVALID_ACT_AS", "X-EduCore-Act-As must be a teacher user id.");
+        }
+
+        return await actAs.ApplyAsync(session, teacherUserId, cancellationToken);
+    }
 
     private static async Task SetDatabaseContextAsync(
         EduCoreDbContext db,

@@ -151,6 +151,12 @@ public sealed class CapacityPrivacyAndAiTests(PostgresFixture postgres) : IAsync
         var userId = Guid.NewGuid();
         await SeedTenantAsync(tenantId);
         await postgres.ExecuteAsync("""
+            INSERT INTO identity.users
+                (id,email,normalized_email,full_name,password_hash,status,email_confirmed,failed_login_count,created_at,updated_at)
+            VALUES (@user,@email,@email,'Capacity Owner','test-hash','Active',true,0,now(),now());
+            INSERT INTO tenancy.memberships
+                (id,user_id,role,status,permissions_version,permissions,accepted_at,tenant_id,created_at,updated_at)
+            VALUES (@membership,@user,'Owner','Active',1,'[]'::jsonb,now(),@tenant,now(),now());
             INSERT INTO academic.groups
                 (id,name,monthly_fee,capacity,status,academic_year,created_by_user_id,tenant_id,created_at,updated_at)
             VALUES (@id,'Capacity Group',0,1,'Active','2026-2027',@user,@tenant,now(),now());
@@ -158,11 +164,20 @@ public sealed class CapacityPrivacyAndAiTests(PostgresFixture postgres) : IAsync
                 (id,student_code,full_name,status,enrolled_at,tenant_id,created_at,updated_at)
             VALUES (@a,'CAP-A','Capacity A','Active',CURRENT_DATE,@tenant,now(),now()),
                    (@b,'CAP-B','Capacity B','Active',CURRENT_DATE,@tenant,now(),now());
-            """, new { id = groupId, user = userId, tenant = tenantId, a = studentA, b = studentB });
+            """, new
+        {
+            id = groupId,
+            user = userId,
+            email = $"capacity-owner-{userId:N}@educore.test",
+            membership = Guid.NewGuid(),
+            tenant = tenantId,
+            a = studentA,
+            b = studentB
+        });
 
-        var first = await OpenTenantAsync(tenantId, userId, []);
+        var first = await OpenTenantAsync(tenantId, userId, PermissionCatalog.ForRole(MembershipRole.Owner));
         await using var firstDb = first.Db;
-        var second = await OpenTenantAsync(tenantId, userId, []);
+        var second = await OpenTenantAsync(tenantId, userId, PermissionCatalog.ForRole(MembershipRole.Owner));
         await using var secondDb = second.Db;
         var firstService = CreateGroupService(firstDb, first.Context);
         var secondService = CreateGroupService(secondDb, second.Context);
@@ -687,6 +702,9 @@ public sealed class CapacityPrivacyAndAiTests(PostgresFixture postgres) : IAsync
                 }
                 """, "test-model", 10, 20, 0.01m));
         }
+
+        public Task<AiAskResult> AskAsync(AiAskRequest request, CancellationToken cancellationToken) =>
+            Task.FromResult(new AiAskResult("test answer", "test-model"));
     }
 
     private sealed class NoopEmailProvider : IEmailProvider

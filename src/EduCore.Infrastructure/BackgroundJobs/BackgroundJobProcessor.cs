@@ -531,17 +531,10 @@ public sealed class BackgroundJobProcessor(
         var connection = db.Database.GetDbConnection();
         var transaction = db.Database.CurrentTransaction?.GetDbTransaction()
             ?? throw new InvalidOperationException("Operational cleanup requires the worker transaction.");
-        var sessionsDeleted = await connection.ExecuteAsync(new CommandDefinition("""
-            WITH expired AS (
-                SELECT id FROM identity.sessions
-                WHERE (revoked_at IS NOT NULL AND revoked_at < now() - interval '30 days')
-                   OR (revoked_at IS NULL AND
-                       (expires_at < now() - interval '30 days' OR idle_expires_at < now() - interval '30 days'))
-                ORDER BY COALESCE(revoked_at, expires_at), id
-                LIMIT 1000
-                FOR UPDATE SKIP LOCKED
-            )
-            DELETE FROM identity.sessions s USING expired e WHERE s.id = e.id;
+        // Direct DELETE on identity.sessions is revoked from educore_app (H-01).
+        // Retention goes through the migrator-owned SECURITY DEFINER helper.
+        var sessionsDeleted = await connection.ExecuteScalarAsync<int>(new CommandDefinition("""
+            SELECT identity.purge_expired_sessions(1000);
             """, transaction: transaction, cancellationToken: cancellationToken));
         var outboxDeleted = await connection.ExecuteAsync(new CommandDefinition("""
             WITH expired AS (
@@ -602,12 +595,30 @@ public sealed class BackgroundJobProcessor(
             ?? throw new DomainException("AI_JOB_NOT_FOUND", "AI job not found.");
 
         var input = JsonDocument.Parse(job.InputJson).RootElement;
+        var sourceMaterial = input.TryGetProperty("sourceMaterial", out var sourceElement) &&
+                             sourceElement.ValueKind == JsonValueKind.String
+            ? sourceElement.GetString()
+            : null;
+        int? easyCount = input.TryGetProperty("easyCount", out var ec) && ec.ValueKind == JsonValueKind.Number ? ec.GetInt32() : null;
+        int? mediumCount = input.TryGetProperty("mediumCount", out var mc) && mc.ValueKind == JsonValueKind.Number ? mc.GetInt32() : null;
+        int? hardCount = input.TryGetProperty("hardCount", out var hc) && hc.ValueKind == JsonValueKind.Number ? hc.GetInt32() : null;
+        IReadOnlyList<string>? questionTypes = input.TryGetProperty("questionTypes", out var qt) && qt.ValueKind == JsonValueKind.Array
+            ? qt.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList()
+            : null;
+        var allowGeneralKnowledge = !input.TryGetProperty("allowGeneralKnowledge", out var agk) || agk.ValueKind != JsonValueKind.False;
+
         var request = new AiExamRequest(
             input.GetProperty("subject").GetString() ?? "General",
             input.GetProperty("topic").GetString() ?? "General",
             input.GetProperty("questionCount").GetInt32(),
             input.GetProperty("totalMarks").GetDecimal(),
-            input.TryGetProperty("instructions", out var instructions) ? instructions.GetString() : null);
+            input.TryGetProperty("instructions", out var instructions) ? instructions.GetString() : null,
+            sourceMaterial,
+            easyCount,
+            mediumCount,
+            hardCount,
+            questionTypes,
+            allowGeneralKnowledge);
 
         job.Status = AiJobStatus.Running;
         await db.SaveChangesAsync(cancellationToken);
@@ -616,7 +627,8 @@ public sealed class BackgroundJobProcessor(
             // Defense in depth for jobs queued before the input guard existed
             // or inserted by a future code path: re-check immediately before
             // provider dispatch. The failure message never contains the input.
-            AiInputPrivacy.EnsureAllowed(request.Subject, request.Topic, request.Instructions);
+            AiInputPrivacy.EnsureAllowed(
+                request.Subject, request.Topic, request.Instructions, request.SourceMaterial);
 
             var result = await aiProvider.GenerateExamAsync(request, cancellationToken);
             var generated = AiExamOutputParser.Parse(result.Json);
@@ -646,6 +658,9 @@ public sealed class BackgroundJobProcessor(
                             SortOrder = order++,
                             Text = question.Text,
                             Marks = Money.Round(question.Marks),
+                            QuestionType = question.QuestionType,
+                            Difficulty = question.Difficulty,
+                            Options = question.Options?.ToList() ?? [],
                             AnswerKey = question.AnswerKey,
                             CreatedAt = clock.UtcNow,
                             UpdatedAt = clock.UtcNow

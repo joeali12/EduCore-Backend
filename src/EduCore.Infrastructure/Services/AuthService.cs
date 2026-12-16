@@ -15,22 +15,25 @@ using Npgsql;
 
 namespace EduCore.Infrastructure.Services;
 
-public sealed class AuthService(
+public sealed partial class AuthService(
     Persistence.EduCoreDbContext db,
     IOptions<AuthOptions> authOptions,
+    IOptions<WebAuthnOptions> webAuthnOptions,
     IClock clock,
     IPasswordService passwords,
     IOpaqueTokenService tokens,
+    JwtAccessTokenService jwtTokens,
     PasswordPolicy passwordPolicy,
     IEmailProvider email,
     IAuditWriter audit,
     ISubscriptionService subscriptions,
     ITenantContextAccessor tenantContext,
+    WebAuthnCeremony webAuthn,
     ILogger<AuthService> logger) : IAuthService
 {
     private readonly AuthOptions _options = authOptions.Value;
 
-    public async Task<AuthenticatedSession> LoginAsync(LoginRequest request, string? ip, string? userAgent, CancellationToken cancellationToken)
+    public async Task<LoginResult> LoginAsync(LoginRequest request, string? ip, string? userAgent, CancellationToken cancellationToken)
     {
         var emailAddress = NormalizeEmail(request.Email);
         var now = clock.UtcNow;
@@ -114,6 +117,13 @@ public sealed class AuthService(
                 throw new DomainException("NO_ACTIVE_MEMBERSHIP", "No active tenant membership exists for this account.");
             }
 
+            if (platformOperator is not null && !_webAuthnOptions.BypassForDevelopment)
+            {
+                var mfa = await BeginPlatformWebAuthnLoginAsync(user, request, ip, userAgent, cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                return mfa;
+            }
+
             if (activeMembership is not null)
             {
                 await SetDbTenantContextAsync(activeMembership.TenantId, cancellationToken);
@@ -132,7 +142,7 @@ public sealed class AuthService(
             // the transaction commits and clears those settings.
             var response = await BuildSessionResponseAsync(user, session, memberships, platformOperator is not null, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-            return new AuthenticatedSession(token, session.ExpiresAt, response);
+            return new LoginResult(false, null, false, new AuthenticatedSession(token, session.ExpiresAt, response));
         }
         catch
         {
@@ -265,7 +275,9 @@ public sealed class AuthService(
             return;
         }
 
-        session.RevokedAt = clock.UtcNow;
+        var now = clock.UtcNow;
+        session.RevokedAt = now;
+        await RevokeRefreshTokensForSessionAsync(session.Id, now, denyAccessJtis: true, cancellationToken);
         await audit.WriteAsync(session.ActiveTenantId, session.UserId, AuditActorType.User, "auth.logout", "Session", session.Id,
             null, null, null, null, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
@@ -608,6 +620,11 @@ public sealed class AuthService(
         await EnsureOwnerOrPlatformAsync(tenantId, actorUserId, cancellationToken);
 
         var role = EnumValues.ParseRequired<MembershipRole>(request.Role);
+        if (role is MembershipRole.Student)
+        {
+            throw new DomainException("INVALID_ROLE", "Student accounts are created from the roster, not staff invitations.");
+        }
+
         var permissions = PermissionCatalog.Normalize(request.Permissions, role);
 
         var existingMembership = await db.Memberships.IgnoreQueryFilters()
@@ -712,7 +729,7 @@ public sealed class AuthService(
         {
             var user = users[m.UserId];
             return new MembershipResponse(m.Id, m.UserId, user.Email, user.FullName, m.Role.ToString(), m.Status.ToString(),
-                m.PermissionsVersion, m.Permissions, m.AcceptedAt);
+                m.PermissionsVersion, PermissionsFor(m).ToArray(), m.AcceptedAt);
         }).ToList();
     }
 
@@ -731,6 +748,15 @@ public sealed class AuthService(
 
             var newRole = request.Role is null ? membership.Role : EnumValues.ParseRequired<MembershipRole>(request.Role);
             var newStatus = request.Status is null ? membership.Status : EnumValues.ParseRequired<MembershipStatus>(request.Status);
+
+            if (membership.Role == MembershipRole.Teacher &&
+                (newRole != MembershipRole.Teacher || newStatus != MembershipStatus.Active) &&
+                await db.Groups.IgnoreQueryFilters().AnyAsync(x => x.TenantId == tenantId && x.TeacherId == membership.UserId,
+                    cancellationToken))
+            {
+                throw new DomainException("TEACHER_GROUPS_MUST_BE_REASSIGNED",
+                    "Reassign this teacher's groups before changing or suspending the teacher membership.");
+            }
 
             // Reactivating a suspended/removed membership consumes a staff
             // slot. Take the same tenant-scoped advisory lock used by
@@ -766,6 +792,10 @@ public sealed class AuthService(
                 // A role change without an explicit permission list must not carry
                 // the previous role's permissions across the privilege boundary.
                 membership.Permissions = PermissionCatalog.ForRole(newRole).ToList();
+            }
+            else
+            {
+                membership.Permissions = PermissionsFor(membership).ToList();
             }
 
             membership.Status = newStatus;
@@ -883,8 +913,16 @@ public sealed class AuthService(
     private async Task SetDbTenantContextAsync(Guid tenantId, CancellationToken cancellationToken) =>
         await db.Database.ExecuteSqlRawAsync("SELECT set_config('app.current_tenant_id', {0}, true)", [tenantId.ToString()], cancellationToken);
 
-    private static IReadOnlyCollection<string> PermissionsFor(Membership membership) =>
-        membership.Role == MembershipRole.Owner ? PermissionCatalog.ForRole(MembershipRole.Owner) : membership.Permissions;
+    private static IReadOnlyCollection<string> PermissionsFor(Membership membership)
+    {
+        if (membership.Role == MembershipRole.Owner)
+        {
+            return PermissionCatalog.ForRole(MembershipRole.Owner);
+        }
+
+        var allowed = PermissionCatalog.AllowedForRole(membership.Role).ToHashSet(StringComparer.Ordinal);
+        return membership.Permissions.Where(allowed.Contains).Distinct(StringComparer.Ordinal).ToList();
+    }
 
     private static string NormalizeEmail(string value) => value.Trim().ToLowerInvariant();
 

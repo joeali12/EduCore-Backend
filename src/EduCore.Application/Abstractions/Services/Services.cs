@@ -22,15 +22,45 @@ public sealed record AuthenticatedSession(
     DateTimeOffset ExpiresAt,
     SessionResponse Session);
 
+/// <summary>
+/// Password login outcome. Platform operators may receive <see cref="MfaRequired"/>
+/// instead of an immediate <see cref="Session"/>.
+/// </summary>
+public sealed record LoginResult(
+    bool MfaRequired,
+    string? MfaToken,
+    bool WebAuthnRegistrationRequired,
+    AuthenticatedSession? Session);
+
 public interface IAuthService
 {
-    Task<AuthenticatedSession> LoginAsync(LoginRequest request, string? ip, string? userAgent, CancellationToken cancellationToken);
+    Task<LoginResult> LoginAsync(LoginRequest request, string? ip, string? userAgent, CancellationToken cancellationToken);
+    /// <summary>Returns Fido2 CredentialCreateOptions JSON (base64url) for the browser.</summary>
+    Task<string> GetWebAuthnRegisterOptionsAsync(string mfaToken, CancellationToken cancellationToken);
+    Task CompleteWebAuthnRegisterAsync(string mfaToken, string attestationJson, CancellationToken cancellationToken);
+    /// <summary>Returns Fido2 AssertionOptions JSON (base64url) for the browser.</summary>
+    Task<string> GetWebAuthnAssertOptionsAsync(string mfaToken, CancellationToken cancellationToken);
+    Task<AuthenticatedSession> CompleteWebAuthnAssertAsync(
+        string mfaToken,
+        string assertionJson,
+        string? ip,
+        string? userAgent,
+        CancellationToken cancellationToken);
     Task<SessionResponse?> ResolveSessionAsync(string sessionToken, CancellationToken cancellationToken);
     Task LogoutAsync(string sessionToken, CancellationToken cancellationToken);
+    /// <summary>DEMO 1 hybrid: password login that issues Bearer access + refresh bound to a server session.</summary>
+    Task<TokenResponse> IssueApiTokensAsync(TokenLoginRequest request, string? ip, string? userAgent, CancellationToken cancellationToken);
+    /// <summary>Local Development only: create a workspace + owner and issue API tokens.</summary>
+    Task<TokenResponse> WelcomeSignupAsync(WelcomeSignupRequest request, string? ip, string? userAgent, CancellationToken cancellationToken);
+    Task<TokenResponse> RefreshApiTokensAsync(string refreshToken, CancellationToken cancellationToken);
+    Task<SessionResponse?> ResolveBearerAsync(string accessToken, CancellationToken cancellationToken);
+    Task LogoutBearerAsync(string accessToken, CancellationToken cancellationToken);
     Task<AuthenticatedSession> SwitchTenantAsync(string sessionToken, Guid tenantId, CancellationToken cancellationToken);
     Task RequestPasswordResetAsync(string email, CancellationToken cancellationToken);
     Task ResetPasswordAsync(string token, string newPassword, CancellationToken cancellationToken);
     Task AcceptInvitationAsync(string token, string fullName, string password, CancellationToken cancellationToken);
+    Task<TokenResponse> ActivateStudentAsync(ActivateStudentRequest request, string? ip, string? userAgent, CancellationToken cancellationToken);
+    Task<TokenResponse> IssueStudentApiTokensAsync(StudentTokenLoginRequest request, string? ip, string? userAgent, CancellationToken cancellationToken);
     /// <summary>
     /// Platform-operator disablement: marks the account Disabled and revokes
     /// every active session in the same transaction (ADR-005-M).
@@ -54,6 +84,7 @@ public interface IStudentService
     Task<StudentResponse> GetAsync(Guid id, CancellationToken cancellationToken);
     Task<StudentResponse> CreateAsync(CreateStudentRequest request, CancellationToken cancellationToken);
     Task<StudentResponse> UpdateAsync(Guid id, UpdateStudentRequest request, CancellationToken cancellationToken);
+    Task<StudentResponse> ReissueInviteAsync(Guid id, CancellationToken cancellationToken);
     Task ArchiveAsync(Guid id, CancellationToken cancellationToken);
     Task<ImportResult> ImportAsync(Stream stream, CancellationToken cancellationToken);
     Task<byte[]> ExportAsync(CancellationToken cancellationToken);
@@ -66,9 +97,29 @@ public interface IGroupService
     Task<PagedResult<GroupResponse>> ListAsync(string? cursor, int limit, CancellationToken cancellationToken);
     Task<GroupResponse> GetAsync(Guid id, CancellationToken cancellationToken);
     Task<GroupResponse> CreateAsync(CreateGroupRequest request, CancellationToken cancellationToken);
+    Task<GroupResponse> AssignTeacherAsync(Guid groupId, Guid? teacherId, CancellationToken cancellationToken);
+    Task<GroupResponse> UpdateScheduleAsync(Guid groupId, UpdateGroupScheduleRequest request, CancellationToken cancellationToken);
+    Task<PagedResult<StudentResponse>> ListStudentsAsync(Guid groupId, string? cursor, int limit, CancellationToken cancellationToken);
     Task<ClassSessionResponse> CreateSessionAsync(Guid groupId, CreateClassSessionRequest request, CancellationToken cancellationToken);
     Task<IReadOnlyList<ClassSessionResponse>> ListSessionsAsync(Guid groupId, CancellationToken cancellationToken);
     Task EnrollAsync(Guid groupId, Guid studentId, CancellationToken cancellationToken);
+    Task<StudentResponse> TransferStudentAsync(Guid studentId, TransferStudentRequest request, CancellationToken cancellationToken);
+    Task UnenrollAsync(Guid groupId, Guid studentId, CancellationToken cancellationToken);
+    Task<GroupAnalysisResponse> GetAnalysisAsync(Guid groupId, CancellationToken cancellationToken);
+    Task<GroupAttendanceSummaryResponse> GetAttendanceSummaryAsync(Guid groupId, CancellationToken cancellationToken);
+}
+
+public interface IGroupClassroomService
+{
+    Task<IReadOnlyList<GroupAnnouncementResponse>> ListAnnouncementsAsync(Guid groupId, CancellationToken cancellationToken);
+    Task<GroupAnnouncementResponse> CreateAnnouncementAsync(Guid groupId, CreateGroupAnnouncementRequest request, CancellationToken cancellationToken);
+    Task<IReadOnlyList<GroupAssignmentResponse>> ListAssignmentsAsync(Guid groupId, CancellationToken cancellationToken);
+    Task<GroupAssignmentResponse> CreateAssignmentAsync(Guid groupId, CreateGroupAssignmentRequest request, CancellationToken cancellationToken);
+    Task<IReadOnlyList<GroupAssignmentSubmissionResponse>> ListSubmissionsAsync(Guid groupId, Guid? assignmentId, CancellationToken cancellationToken);
+    Task<GroupAssignmentSubmissionResponse> SubmitAssignmentAsync(Guid assignmentId, SubmitGroupAssignmentRequest request, CancellationToken cancellationToken);
+    Task<IReadOnlyList<GroupOperationalSignalResponse>> ListSignalsAsync(Guid? groupId, bool unresolvedOnly, CancellationToken cancellationToken);
+    Task<GroupOperationalSignalResponse> CreateSignalAsync(Guid groupId, CreateGroupOperationalSignalRequest request, CancellationToken cancellationToken);
+    Task<GroupOperationalSignalResponse> ResolveSignalAsync(Guid signalId, CancellationToken cancellationToken);
 }
 
 public interface IAttendanceService
@@ -80,13 +131,23 @@ public interface IAttendanceService
 public interface IExamService
 {
     Task<ExamResponse> CreateAsync(CreateExamRequest request, CancellationToken cancellationToken);
+    Task<ExamResponse> UpdateAsync(Guid id, UpdateExamRequest request, CancellationToken cancellationToken);
+    Task DeleteAsync(Guid id, CancellationToken cancellationToken);
     Task<ExamResponse> GetAsync(Guid id, CancellationToken cancellationToken);
     Task<PagedResult<ExamResponse>> ListAsync(string? cursor, int limit, CancellationToken cancellationToken);
     Task<ExamResponse> ApproveAsync(Guid id, CancellationToken cancellationToken);
     Task<IReadOnlyList<ExamMarkResponse>> GradeAsync(Guid id, GradeExamRequest request, CancellationToken cancellationToken);
+    Task<IReadOnlyList<ExamMarkResponse>> ListMarksAsync(Guid id, CancellationToken cancellationToken);
+    Task<ExamSubmissionResponse> SubmitAsync(Guid id, SubmitExamRequest request, CancellationToken cancellationToken);
+    Task<IReadOnlyList<ExamSubmissionResponse>> ListSubmissionsAsync(Guid id, CancellationToken cancellationToken);
     Task<ExamPrintResponse> CreatePrintAssignmentsAsync(Guid id, CancellationToken cancellationToken);
     Task<PrintableExamResponse> ResolvePrintAsync(string token, CancellationToken cancellationToken);
     Task<byte[]> ExportDocxAsync(Guid id, CancellationToken cancellationToken);
+}
+
+public interface IF6CollectService
+{
+    Task<F6CollectResponse> CollectAsync(F6CollectRequest request, string idempotencyKey, CancellationToken cancellationToken);
 }
 
 public interface IFinanceService
@@ -132,16 +193,23 @@ public interface IReportingService
 public interface IAiService
 {
     Task<AiJobResponse> QueueExamAsync(CreateAiExamRequest request, CancellationToken cancellationToken);
+    Task<DraftAiExamResponse> DraftExamAsync(CreateAiExamRequest request, CancellationToken cancellationToken);
     Task<AiJobResponse> GetJobAsync(Guid id, CancellationToken cancellationToken);
     Task<PagedResult<AiJobResponse>> ListJobsAsync(string? cursor, int limit, CancellationToken cancellationToken);
     Task<AiJobResponse> ReviewAsync(Guid id, ReviewAiJobRequest request, CancellationToken cancellationToken);
+    Task<AskAiResponse> AskAsync(AskAiRequest request, CancellationToken cancellationToken);
+    IAsyncEnumerable<string> AskStreamAsync(AskAiRequest request, CancellationToken cancellationToken);
+    Task<AiStatusResponse> GetStatusAsync(CancellationToken cancellationToken);
 }
 
 public interface IFileService
 {
     Task<FileUploadTicketResponse> CreateUploadAsync(CreateFileUploadRequest request, CancellationToken cancellationToken);
     Task<FileObjectResponse> CompleteUploadAsync(Guid fileId, CancellationToken cancellationToken);
+    Task<FileObjectResponse> AcceptDirectUploadAsync(Guid fileId, Stream content, string? contentType, CancellationToken cancellationToken);
+    Task AttachExtractedTextAsync(Guid fileId, string text, CancellationToken cancellationToken);
     Task<FileDownloadTicketResponse> CreateDownloadAsync(Guid fileId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<FileObjectResponse>> ListAsync(Guid? groupId, CancellationToken cancellationToken);
 }
 
 public sealed record FileObjectResponse(Guid Id, string FileName, string ContentType, long SizeBytes, string Status);

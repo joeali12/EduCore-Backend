@@ -95,7 +95,13 @@ public sealed record AiExamRequest(
     string Topic,
     int QuestionCount,
     decimal TotalMarks,
-    string? Instructions);
+    string? Instructions,
+    string? SourceMaterial = null,
+    int? EasyCount = null,
+    int? MediumCount = null,
+    int? HardCount = null,
+    IReadOnlyList<string>? QuestionTypes = null,
+    bool AllowGeneralKnowledge = false);
 
 public sealed record AiExamResult(
     string Json,
@@ -104,11 +110,37 @@ public sealed record AiExamResult(
     int CompletionTokens,
     decimal CostUsd);
 
+public sealed record AiAskTurn(string Role, string Content);
+
+public sealed record AiAskRequest(
+    string Question,
+    string? SourceMaterial,
+    string? Subject = null,
+    IReadOnlyList<AiAskTurn>? History = null,
+    string Audience = "teacher");
+
+public sealed record AiAskResult(string Answer, string Model);
+
+public sealed record AiProviderStatus(bool Available, string Provider, string? Model, string? Message = null);
+
 public interface IAiProvider
 {
     string Name { get; }
     bool IsConfigured { get; }
     Task<AiExamResult> GenerateExamAsync(AiExamRequest request, CancellationToken cancellationToken);
+    Task<AiAskResult> AskAsync(AiAskRequest request, CancellationToken cancellationToken);
+    async IAsyncEnumerable<string> AskStreamAsync(
+        AiAskRequest request,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var result = await AskAsync(request, cancellationToken);
+        if (!string.IsNullOrEmpty(result.Answer))
+        {
+            yield return result.Answer;
+        }
+    }
+    Task<AiProviderStatus> GetStatusAsync(CancellationToken cancellationToken) =>
+        Task.FromResult(new AiProviderStatus(IsConfigured, Name, null));
 }
 
 public sealed record OutboxMessage(

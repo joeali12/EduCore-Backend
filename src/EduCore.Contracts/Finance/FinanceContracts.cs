@@ -39,6 +39,27 @@ public sealed record CreatePaymentRequest(
     string? Provider = null,
     string? ProviderReference = null);
 
+/// <summary>
+/// F6-style monthly collect: issue/find invoice, take cash payment, optionally queue a guardian message.
+/// Owner/Secretary only (not center Teacher).
+/// </summary>
+public sealed record F6CollectRequest(
+    Guid StudentId,
+    Guid? GroupId,
+    decimal Amount,
+    DateOnly BillingMonth,
+    bool SendParentMessage = false,
+    string Channel = "WhatsApp",
+    string? Notes = null,
+    string BillingKind = "Monthly");
+
+public sealed record F6CollectResponse(
+    Guid InvoiceId,
+    Guid PaymentId,
+    Guid? NotificationId,
+    Guid? OperationalSignalId,
+    string Status);
+
 public sealed record PaymentResponse(
     Guid Id,
     string Number,

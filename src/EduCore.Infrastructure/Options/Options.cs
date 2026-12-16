@@ -27,6 +27,41 @@ public sealed class AuthOptions
     public string CookieSameSite { get; set; } = "Lax";
     public bool ExposeDevelopmentTokens { get; set; }
     public string? PublicWebBaseUrl { get; set; }
+
+    /// <summary>DEMO 1: local signing secret for experimental access tokens. Generate with openssl rand -base64 48.</summary>
+    public string? AccessSecret { get; set; }
+
+    /// <summary>DEMO 1: local signing secret for experimental refresh tokens. Generate with openssl rand -base64 48.</summary>
+    public string? RefreshSecret { get; set; }
+
+    /// <summary>DEMO 1 hybrid JWT: access token lifetime in minutes (short-lived).</summary>
+    public int AccessTokenMinutes { get; set; } = 5;
+
+    /// <summary>DEMO 1 hybrid JWT: refresh token lifetime in minutes (experiment default 1).</summary>
+    public int RefreshTokenMinutes { get; set; } = 1;
+
+    /// <summary>When true and secrets are set, Bearer JWT API auth is enabled alongside cookies.</summary>
+    public bool JwtEnabled { get; set; } = true;
+}
+
+public sealed class AiServiceOptions
+{
+    public const string SectionName = "AiService";
+    public string BaseUrl { get; set; } = "http://localhost:8000";
+    public int TimeoutSeconds { get; set; } = 60;
+    public bool Enabled { get; set; }
+    public string? InternalApiKey { get; set; }
+}
+
+public sealed class WebAuthnOptions
+{
+    public const string SectionName = "Auth:WebAuthn";
+    public string ServerDomain { get; set; } = "localhost";
+    public string ServerName { get; set; } = "EduCore";
+    public string[] Origins { get; set; } = ["http://localhost:5173", "https://localhost:8443"];
+    public int ChallengeMinutes { get; set; } = 5;
+    public bool BypassForDevelopment { get; set; }
+    public bool AllowTestAuthenticators { get; set; }
 }
 
 public sealed class RateLimitOptions
@@ -111,6 +146,7 @@ public sealed class S3Options
     public string? AccessKeyId { get; set; }
     public string? SecretAccessKey { get; set; }
     public string? ServiceUrl { get; set; }
+    public string? PublicServiceUrl { get; set; }
     public bool ForcePathStyle { get; set; }
     public string? CloudFrontDomain { get; set; }
     public string? CloudFrontKeyPairId { get; set; }
@@ -143,7 +179,10 @@ public sealed class FileOptions
         "video/mp4",
         "video/webm",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "text/plain",
+        "text/markdown",
+        "text/csv"
     ];
 }
 

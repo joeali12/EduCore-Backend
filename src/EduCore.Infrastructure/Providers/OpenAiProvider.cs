@@ -76,6 +76,9 @@ public sealed class OpenAiProvider(
         return new AiExamResult(content, _options.Model, promptTokens, completionTokens, decimal.Round(cost, 6));
     }
 
+    public Task<AiAskResult> AskAsync(AiAskRequest request, CancellationToken cancellationToken) =>
+        throw new DomainException("AI_CHAT_UNAVAILABLE", "Grounded chat requires the local AI service.");
+
     private string BuildEndpoint()
     {
         var baseUrl = _options.BaseUrl.TrimEnd('/');
@@ -84,18 +87,24 @@ public sealed class OpenAiProvider(
             : $"{baseUrl}/v1/chat/completions";
     }
 
-    private static string BuildPrompt(AiExamRequest request) =>
-        $$"""
+    private static string BuildPrompt(AiExamRequest request)
+    {
+        var material = string.IsNullOrWhiteSpace(request.SourceMaterial)
+            ? "None"
+            : request.SourceMaterial.Trim();
+        return $$"""
         Create a draft exam.
         Subject: {{request.Subject}}
         Topic: {{request.Topic}}
         Question count: {{request.QuestionCount}}
         Total marks: {{request.TotalMarks:0.##}}
         Additional instructions: {{request.Instructions ?? "None"}}
+        Source material (ground the questions on this when present): {{material}}
 
         Return JSON with this exact shape:
         {"title":"...","instructions":"...","questions":[{"text":"...","marks":1,"answerKey":"..."}]}
 
         The marks must sum to the requested total marks. Do not include any student data.
         """;
+    }
 }

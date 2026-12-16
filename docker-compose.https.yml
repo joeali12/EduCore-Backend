@@ -1,0 +1,32 @@
+# Local HTTPS staging overrides. Use with the base compose file:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.https.yml --profile https up --build -d
+#
+# Plain HTTP on :8082 remains available; TLS clients use https://localhost:8443.
+services:
+  api:
+    environment:
+      Platform__PublicApiBaseUrl: https://localhost:8443
+      Platform__TrustForwardedHeaders: "true"
+      # Default bridge / user-defined Docker networks. Narrow further if needed.
+      Platform__TrustedProxyNetworks__0: 172.16.0.0/12
+      Platform__TrustedProxyNetworks__1: 10.0.0.0/8
+      Platform__TrustedProxyNetworks__2: 192.168.0.0/16
+      Auth__PublicWebBaseUrl: https://localhost:8443
+      Auth__WebAuthn__ServerDomain: localhost
+      Auth__WebAuthn__Origins__0: https://localhost:8443
+      Auth__WebAuthn__BypassForDevelopment: "true"
+      Cors__AllowedOrigins__0: https://localhost:8443
+      Cors__AllowedOrigins__1: http://localhost:5173
+
+  worker:
+    environment:
+      Platform__PublicApiBaseUrl: https://localhost:8443
+      Platform__TrustForwardedHeaders: "true"
+      Platform__TrustedProxyNetworks__0: 172.16.0.0/12
+      Platform__TrustedProxyNetworks__1: 10.0.0.0/8
+      Platform__TrustedProxyNetworks__2: 192.168.0.0/16
+      Auth__PublicWebBaseUrl: https://localhost:8443
+
+  caddy:
+    profiles: ["https"]

@@ -8,8 +8,15 @@ public sealed record LoginRequest(string Email, string Password, Guid? TenantId 
 /// in JSON responses or OpenAPI contracts.
 /// </summary>
 public sealed record LoginHttpResponse(
-    SessionResponse Session,
-    DateTimeOffset ExpiresAt);
+    SessionResponse? Session,
+    DateTimeOffset? ExpiresAt,
+    bool MfaRequired = false,
+    string? MfaToken = null,
+    bool WebAuthnRegistrationRequired = false);
+
+public sealed record WebAuthnMfaTokenRequest(string MfaToken);
+
+public sealed record WebAuthnCeremonyCompleteRequest(string MfaToken, string CeremonyJson);
 
 public sealed record SessionResponse(
     Guid UserId,
@@ -20,7 +27,12 @@ public sealed record SessionResponse(
     string Role,
     IReadOnlyList<string> Permissions,
     IReadOnlyList<TenantChoice> AvailableTenants,
-    bool IsPlatformOperator);
+    bool IsPlatformOperator,
+    Guid? RealUserId = null,
+    Guid? ActingAsUserId = null,
+    string? ActingAsFullName = null);
+
+public sealed record ActAsTeacherRequest(Guid TeacherUserId);
 
 public sealed record TenantChoice(Guid Id, string Name, string Role);
 
@@ -31,6 +43,10 @@ public sealed record ForgotPasswordRequest(string Email);
 public sealed record ResetPasswordRequest(string Token, string NewPassword);
 
 public sealed record AcceptInvitationRequest(string Token, string FullName, string Password);
+
+public sealed record ActivateStudentRequest(string Username, string Token, string Password);
+
+public sealed record StudentTokenLoginRequest(string Username, string Password, Guid? TenantId = null);
 
 public sealed record CreateInvitationRequest(string Email, string? FullName, string Role, IReadOnlyList<string>? Permissions);
 
@@ -53,3 +69,24 @@ public sealed record DisableAccountResponse(
     Guid UserId,
     DateTimeOffset DisabledAt,
     int RevokedSessionCount);
+
+/// <summary>DEMO 1 hybrid: password login that returns Bearer access + refresh (no session cookie required).</summary>
+public sealed record TokenLoginRequest(string Email, string Password, Guid? TenantId = null);
+
+/// <summary>Local Development welcome: first owner of a new workspace.</summary>
+public sealed record WelcomeSignupRequest(
+    string FullName,
+    string Email,
+    string Password,
+    string WorkspaceName,
+    string Type = "EducationCenter");
+
+public sealed record RefreshTokenRequest(string RefreshToken);
+
+public sealed record TokenResponse(
+    string AccessToken,
+    string RefreshToken,
+    string TokenType,
+    DateTimeOffset AccessExpiresAt,
+    DateTimeOffset RefreshExpiresAt,
+    SessionResponse Session);

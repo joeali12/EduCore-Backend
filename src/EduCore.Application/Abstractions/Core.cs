@@ -13,6 +13,9 @@ public interface IClock
 public interface ICurrentPrincipal
 {
     Guid? UserId { get; }
+    /// <summary>Owner/admin who started the session when acting as a teacher; otherwise null.</summary>
+    Guid? RealUserId { get; }
+    Guid? ActingAsUserId { get; }
     Guid? TenantId { get; }
     bool IsPlatformOperator { get; }
     IReadOnlySet<string> Permissions { get; }
@@ -22,6 +25,12 @@ public interface ICurrentPrincipal
 public interface ITenantContextAccessor : ICurrentPrincipal
 {
     void SetUser(Guid userId, bool isPlatformOperator);
+    /// <summary>
+    /// Owner impersonation: effective <see cref="ICurrentPrincipal.UserId"/> becomes the teacher
+    /// (for TeacherScope + RLS), while <see cref="ICurrentPrincipal.RealUserId"/> stays the owner.
+    /// </summary>
+    void SetActingAs(Guid realUserId, Guid teacherUserId);
+    void ClearActingAs();
     void SetTenant(Guid tenantId, int permissionsVersion, IReadOnlyCollection<string> permissions);
     void Clear();
 }

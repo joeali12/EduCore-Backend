@@ -27,8 +27,8 @@ public sealed class SessionRevocationTests(PostgresFixture postgres) : IAsyncLif
         await using var db = postgres.CreateAppContext(context);
         var service = CreateAuthService(db, context);
 
-        var first = await service.LoginAsync(new LoginRequest(email, password), "127.0.0.1", "a", CancellationToken.None);
-        var second = await service.LoginAsync(new LoginRequest(email, password), "127.0.0.1", "b", CancellationToken.None);
+        var first = (await service.LoginAsync(new LoginRequest(email, password), "127.0.0.1", "a", CancellationToken.None)).Session!;
+        var second = (await service.LoginAsync(new LoginRequest(email, password), "127.0.0.1", "b", CancellationToken.None)).Session!;
         Assert.NotEqual(first.SessionToken, second.SessionToken);
 
         var rawToken = "session-revocation-reset-token";
@@ -60,7 +60,7 @@ public sealed class SessionRevocationTests(PostgresFixture postgres) : IAsyncLif
         var loginContext = new TenantContext();
         await using var loginDb = postgres.CreateAppContext(loginContext);
         var loginService = CreateAuthService(loginDb, loginContext);
-        var session = await loginService.LoginAsync(new LoginRequest(email, password), null, null, CancellationToken.None);
+        var session = (await loginService.LoginAsync(new LoginRequest(email, password), null, null, CancellationToken.None)).Session!;
 
         for (var attempt = 0; attempt < 5; attempt++)
         {
@@ -107,7 +107,7 @@ public sealed class SessionRevocationTests(PostgresFixture postgres) : IAsyncLif
         var userContext = new TenantContext();
         await using var userDb = postgres.CreateAppContext(userContext);
         var userService = CreateAuthService(userDb, userContext);
-        var session = await userService.LoginAsync(new LoginRequest(email, password), null, null, CancellationToken.None);
+        var session = (await userService.LoginAsync(new LoginRequest(email, password), null, null, CancellationToken.None)).Session!;
 
         var operatorContext = new TenantContext();
         operatorContext.SetUser(operatorId, isPlatformOperator: true);
@@ -140,7 +140,7 @@ public sealed class SessionRevocationTests(PostgresFixture postgres) : IAsyncLif
         var context = new TenantContext();
         await using var db = postgres.CreateAppContext(context);
         var service = CreateAuthService(db, context);
-        var session = await service.LoginAsync(new LoginRequest(email, password), null, null, CancellationToken.None);
+        var session = (await service.LoginAsync(new LoginRequest(email, password), null, null, CancellationToken.None)).Session!;
 
         // Simulate a lockout that left a session row active (pre-fix race /
         // legacy path). Resolve must still fail closed and clear leftovers.
@@ -191,12 +191,30 @@ public sealed class SessionRevocationTests(PostgresFixture postgres) : IAsyncLif
         return (tenantId, userId, email, password);
     }
 
-    private AuthService CreateAuthService(EduCoreDbContext db, TenantContext context) =>
-        new(db, Microsoft.Extensions.Options.Options.Create(new AuthOptions()), postgres.Clock,
+    private AuthService CreateAuthService(EduCoreDbContext db, TenantContext context)
+    {
+        var options = Microsoft.Extensions.Options.Options.Create(new AuthOptions());
+        var webAuthnOptions = Microsoft.Extensions.Options.Options.Create(new WebAuthnOptions { BypassForDevelopment = true });
+        return new AuthService(db, options, webAuthnOptions, postgres.Clock,
             new PasswordService(), new OpaqueTokenService(),
-            new PasswordPolicy(Microsoft.Extensions.Options.Options.Create(new AuthOptions())),
+            new JwtAccessTokenService(options),
+            new PasswordPolicy(options),
             new NoEmailProvider(), new AuditWriter(db, postgres.Clock),
-            new AllowedSubscriptionService(), context, NullLogger<AuthService>.Instance);
+            new AllowedSubscriptionService(), context, CreateWebAuthnCeremony(webAuthnOptions), NullLogger<AuthService>.Instance);
+    }
+
+    private static WebAuthnCeremony CreateWebAuthnCeremony(
+        Microsoft.Extensions.Options.IOptions<WebAuthnOptions> webAuthnOptions) =>
+        new(CreateFido2(webAuthnOptions.Value), webAuthnOptions);
+
+    private static Fido2NetLib.IFido2 CreateFido2(WebAuthnOptions options) =>
+        new Fido2NetLib.Fido2(new Fido2NetLib.Fido2Configuration
+        {
+            ServerDomain = options.ServerDomain,
+            ServerName = options.ServerName,
+            Origins = options.Origins.ToHashSet(),
+            TimestampDriftTolerance = 300_000
+        });
 
     private sealed class NoEmailProvider : IEmailProvider
     {

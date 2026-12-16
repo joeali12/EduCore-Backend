@@ -389,6 +389,8 @@ public sealed class Phase1RemediationTests(PostgresFixture postgres) : IAsyncLif
         public bool IsConfigured => false;
         public Task<AiExamResult> GenerateExamAsync(AiExamRequest request, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
+        public Task<AiAskResult> AskAsync(AiAskRequest request, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     private sealed class NoopSmsProvider : ISmsProvider

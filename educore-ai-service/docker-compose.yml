@@ -1,0 +1,66 @@
+# ╔══════════════════════════════════════════════════════════════════╗
+# ║              EduCore — Docker Compose Stack                     ║
+# ╚══════════════════════════════════════════════════════════════════╝
+#
+# AI sidecar stack only. Do not use the root docker-compose.yml database.
+# Unique names/ports so this can run beside the .NET stack:
+#   Postgres 127.0.0.1:5436  Redis 6380  RabbitMQ 5673 / UI 15673
+# Usage:    docker compose -p educore-ai up -d
+#           Then run the app locally with: uvicorn educore.main:app
+# Do not run `docker compose down -v` — volumes keep existing AI indexes.
+
+services:
+  # ── PostgreSQL + pgvector ────────────────────────────────────────
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: educore-ai-postgres
+    environment:
+      POSTGRES_DB: educore
+      POSTGRES_USER: educore
+      POSTGRES_PASSWORD: educore_pass
+    ports:
+      - "127.0.0.1:5436:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U educore"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── RabbitMQ (Celery broker) ─────────────────────────────────────
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: educore-ai-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    ports:
+      - "127.0.0.1:5673:5672"      # AMQP
+      - "127.0.0.1:15673:15672"    # Management UI
+    volumes:
+      - rabbitmqdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Redis (Celery result backend) ────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: educore-ai-redis
+    ports:
+      - "127.0.0.1:6380:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pgdata:
+  rabbitmqdata:
+  redisdata:

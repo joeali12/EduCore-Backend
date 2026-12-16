@@ -1,0 +1,36 @@
+:root {
+  --font-display: "Cairo", "IBM Plex Sans Arabic", sans-serif;
+  --font-body: "IBM Plex Sans Arabic", sans-serif;
+  font-family: var(--font-body);
+  color: #171e3a;
+  background: #f4f6fb;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  --canvas: #f4f6fb;
+  --surface: #fff;
+  --surface-soft: #eff1fb;
+  --line: #e2e6f3;
+  --line-strong: #c8cee2;
+  --ink: #171e3a;
+  --muted: #646c8a;
+  --sidebar: #141834;
+  --sidebar-raised: #242a52;
+  --sidebar-muted: #b9c0de;
+  --accent: #525ee6;
+  --accent-strong: #414cc9;
+  --accent-soft: #eceeff;
+  --mint: #16b89a;
+  --mint-soft: #e0f8f2;
+  --success: #117b64;
+  --success-soft: #e2f5ee;
+  --warning: #95621a;
+  --warning-soft: #fff3dd;
+  --confetti-1: #21c6a7;
+  --confetti-2: #ffbf62;
+  --confetti-3: #7284ff;
+  --confetti-4: #f27d9c;
+  --confetti-5: #a786f4;
+  --radius: 16px;
+  --shadow-card: 0 2px 6px rgba(24, 31, 68, .04), 0 14px 32px rgba(38, 46, 98, .065);
+}

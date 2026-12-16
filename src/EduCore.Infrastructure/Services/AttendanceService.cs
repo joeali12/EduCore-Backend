@@ -28,7 +28,8 @@ public sealed class AttendanceService(
             throw new DomainException("DUPLICATE_ATTENDANCE_STUDENT", "Each student may appear only once per attendance submission.");
         }
 
-        var session = await db.ClassSessions.SingleOrDefaultAsync(x => x.Id == request.ClassSessionId, cancellationToken)
+        var session = await db.ClassSessions.Where(x => TeacherScope.Groups(db, tenantContext).Any(group => group.Id == x.GroupId))
+            .SingleOrDefaultAsync(x => x.Id == request.ClassSessionId, cancellationToken)
             ?? throw new DomainException("CLASS_SESSION_NOT_FOUND", "Class session not found.");
         if (session.Status == ClassSessionStatus.Cancelled)
         {
@@ -104,7 +105,8 @@ public sealed class AttendanceService(
 
     public async Task<IReadOnlyList<AttendanceResponse>> ListBySessionAsync(Guid classSessionId, CancellationToken cancellationToken)
     {
-        var exists = await db.ClassSessions.AnyAsync(x => x.Id == classSessionId, cancellationToken);
+        var exists = await db.ClassSessions.Where(x => TeacherScope.Groups(db, tenantContext).Any(group => group.Id == x.GroupId))
+            .AnyAsync(x => x.Id == classSessionId, cancellationToken);
         if (!exists)
         {
             throw new DomainException("CLASS_SESSION_NOT_FOUND", "Class session not found.");
@@ -118,7 +120,9 @@ public sealed class AttendanceService(
         IReadOnlyCollection<Guid>? studentIds,
         CancellationToken cancellationToken)
     {
-        var query = db.AttendanceRecords.AsNoTracking().Where(x => x.ClassSessionId == classSessionId);
+        var query = db.AttendanceRecords.AsNoTracking().Where(x => x.ClassSessionId == classSessionId &&
+            db.ClassSessions.Where(session => TeacherScope.Groups(db, tenantContext).Any(group => group.Id == session.GroupId))
+                .Any(session => session.Id == x.ClassSessionId));
         if (studentIds is { Count: > 0 })
         {
             query = query.Where(x => studentIds.Contains(x.StudentId));
@@ -126,7 +130,7 @@ public sealed class AttendanceService(
 
         var records = await query.OrderBy(x => x.RecordedAt).ToListAsync(cancellationToken);
         var ids = records.Select(x => x.StudentId).Distinct().ToList();
-        var names = await db.Students.AsNoTracking()
+        var names = await TeacherScope.Students(db, tenantContext).AsNoTracking()
             .Where(x => ids.Contains(x.Id))
             .ToDictionaryAsync(x => x.Id, x => x.FullName, cancellationToken);
 

@@ -29,13 +29,14 @@ public sealed class SecurityAndFinanceRegressionTests(PostgresFixture postgres) 
     public Task DisposeAsync() => Task.CompletedTask;
 
     [Fact]
-    public void Approval_permission_is_owner_only_by_default_but_can_be_explicitly_delegated()
+    public void Approval_permission_is_owner_only_and_cannot_be_delegated_to_secretary()
     {
         Assert.Contains(PermissionNames.ExamsApprove, PermissionCatalog.ForRole(MembershipRole.Owner));
         Assert.DoesNotContain(PermissionNames.ExamsApprove, PermissionCatalog.ForRole(MembershipRole.Secretary));
         Assert.Contains(PermissionNames.ExamsApprove, PermissionCatalog.Tenant);
-        Assert.Contains(PermissionNames.ExamsApprove,
+        var exception = Assert.Throws<DomainException>(() =>
             PermissionCatalog.Normalize([PermissionNames.ExamsApprove], MembershipRole.Secretary));
+        Assert.Equal("INVALID_PERMISSION", exception.Code);
     }
 
     [Fact]
@@ -132,8 +133,8 @@ public sealed class SecurityAndFinanceRegressionTests(PostgresFixture postgres) 
         Assert.Equal(PermissionCatalog.ForRole(MembershipRole.Secretary), response.Permissions);
         Assert.DoesNotContain(PermissionNames.ExamsApprove, response.Permissions);
         Assert.DoesNotContain(PermissionNames.UsersManage, response.Permissions);
-        Assert.DoesNotContain(PermissionNames.FinanceWrite, response.Permissions);
-        Assert.Contains(PermissionNames.ExamsGrade, response.Permissions);
+        Assert.Contains(PermissionNames.FinanceWrite, response.Permissions);
+        Assert.DoesNotContain(PermissionNames.ExamsGrade, response.Permissions);
         Assert.Equal(1L, await postgres.ReadAsync<long>(
             "SELECT count(*) FROM identity.sessions WHERE id=@id AND revoked_at IS NOT NULL", new { id = sessionId }));
         Assert.Equal(1L, await postgres.ReadAsync<long>(
@@ -887,8 +888,10 @@ public sealed class SecurityAndFinanceRegressionTests(PostgresFixture postgres) 
     public void Explicit_permission_lists_are_fail_closed_and_unknown_names_are_rejected()
     {
         var defaults = PermissionCatalog.Normalize(null, MembershipRole.Secretary);
-        Assert.Contains(PermissionNames.StudentsRead, defaults);
-        Assert.DoesNotContain(PermissionNames.FinanceRead, defaults);
+        Assert.DoesNotContain(PermissionNames.StudentsRead, defaults);
+        Assert.Contains(PermissionNames.StudentsRosterRead, defaults);
+        Assert.Contains(PermissionNames.FinanceRead, defaults);
+        Assert.Contains(PermissionNames.FinanceWrite, defaults);
 
         Assert.Empty(PermissionCatalog.Normalize([], MembershipRole.Owner));
 
@@ -957,10 +960,25 @@ public sealed class SecurityAndFinanceRegressionTests(PostgresFixture postgres) 
     private AuthService CreateAuthService(EduCoreDbContext db, TenantContext context, IEmailProvider? email = null)
     {
         var options = Microsoft.Extensions.Options.Options.Create(new AuthOptions());
-        return new AuthService(db, options, postgres.Clock, new PasswordService(), new OpaqueTokenService(),
+        var webAuthnOptions = Microsoft.Extensions.Options.Options.Create(new WebAuthnOptions { BypassForDevelopment = true });
+        return new AuthService(db, options, webAuthnOptions, postgres.Clock, new PasswordService(), new OpaqueTokenService(),
+            new JwtAccessTokenService(options),
             new PasswordPolicy(options), email ?? new RecordingEmailProvider(), new AuditWriter(db, postgres.Clock),
-            new AllowedSubscriptionService(), context, NullLogger<AuthService>.Instance);
+            new AllowedSubscriptionService(), context, CreateWebAuthnCeremony(webAuthnOptions), NullLogger<AuthService>.Instance);
     }
+
+    private static WebAuthnCeremony CreateWebAuthnCeremony(
+        Microsoft.Extensions.Options.IOptions<WebAuthnOptions> webAuthnOptions) =>
+        new(CreateFido2(webAuthnOptions.Value), webAuthnOptions);
+
+    private static Fido2NetLib.IFido2 CreateFido2(WebAuthnOptions options) =>
+        new Fido2NetLib.Fido2(new Fido2NetLib.Fido2Configuration
+        {
+            ServerDomain = options.ServerDomain,
+            ServerName = options.ServerName,
+            Origins = options.Origins.ToHashSet(),
+            TimestampDriftTolerance = 300_000
+        });
 
     private ExamService CreateExamService(EduCoreDbContext db, TenantContext context) =>
         new(db, context, new AuditWriter(db, postgres.Clock), new OutboxWriter(db, postgres.Clock),

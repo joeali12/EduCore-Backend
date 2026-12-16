@@ -92,17 +92,43 @@ services:
       Auth__PublicWebBaseUrl: http://localhost:5173
       Cors__AllowedOrigins__0: http://localhost:5173
       Cors__AllowedOrigins__1: http://127.0.0.1:5173
+      Cors__AllowedOrigins__2: https://tauri.localhost
+      Cors__AllowedOrigins__3: http://tauri.localhost
+      Cors__AllowedOrigins__4: tauri://localhost
+      Cors__AllowedOrigins__5: https://asset.localhost
+      Cors__AllowedOrigins__6: https://volt-iq-drab.vercel.app
       Providers__Mode: Sandbox
       Providers__S3__Bucket: educore-private
       Providers__S3__ServiceUrl: http://s3mock:5000
+      Providers__S3__PublicServiceUrl: http://127.0.0.1:9000
       Providers__S3__ForcePathStyle: "true"
       Providers__S3__AccessKeyId: educore_local_only
       Providers__S3__SecretAccessKey: educore_s3mock_local_only
+      # Python AI on the host (educore-ai-service :8000). Key must match INTERNAL_API_KEY.
+      AiService__Enabled: "true"
+      AiService__BaseUrl: http://host.docker.internal:8000
+      AiService__TimeoutSeconds: "180"
+      AiService__InternalApiKey: educore_ai_local_only
+      Worker__IdleSeconds: "1"
+      Auth__AccessSecret: educore_demo1_access_secret_local_only_change_me
+      Auth__RefreshSecret: educore_demo1_refresh_secret_local_only_change_me
+      Auth__JwtEnabled: "true"
+      Auth__ExposeDevelopmentTokens: "true"
+      Auth__AccessTokenMinutes: "120"
+      Auth__RefreshTokenMinutes: "1440"
+      Auth__SessionIdleMinutes: "480"
+      Auth__SessionAbsoluteHours: "72"
+      Auth__CookieSameSite: Lax
+      # Local demo: clicking every portal account would 429 at 10 logins/IP/min.
+      Auth__LoginPerIpPerMinute: "120"
+      Auth__LoginPerAccountPerMinute: "30"
       # This compose file is local-only and publishes the API on loopback.
       # Raise the per-IP global limit so the approved local load profile can
       # measure the API instead of measuring the production-safe limiter.
       RateLimit__GlobalPermitLimit: "30000"
       RateLimit__GlobalWindowSeconds: "60"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "127.0.0.1:8082:8080"
     depends_on:
@@ -112,12 +138,42 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    container_name: educore-web
+    ports:
+      - "127.0.0.1:5173:80"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  # Optional local HTTPS edge. Prefer:
+  #   docker compose -f docker-compose.yml -f docker-compose.https.yml up --build -d
+  # See docs/operations/local-https-staging.md.
+  caddy:
+    image: caddy:2.10-alpine
+    profiles: ["https"]
+    container_name: educore-caddy
+    ports:
+      - "127.0.0.1:8443:8443"
+    volumes:
+      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro,Z
+      - educore-caddy-data:/data
+      - educore-caddy-config:/config
+    depends_on:
+      - api
+    restart: unless-stopped
+
   worker:
     build:
       context: .
       dockerfile: workers/EduCore.Worker/Dockerfile
     container_name: educore-worker
     environment: *app-environment
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       postgres:
         condition: service_healthy
@@ -149,3 +205,5 @@ services:
 
 volumes:
   educore-postgres-data:
+  educore-caddy-data:
+  educore-caddy-config:

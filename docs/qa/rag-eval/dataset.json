@@ -1,0 +1,59 @@
+{
+  "name": "educore-rag-eval-v1",
+  "notes": "Synthetic course snippets only. No student PII. Embeddings stay all-MiniLM-L6-v2 until a migration and full re-index.",
+  "embedding_model": "all-MiniLM-L6-v2",
+  "embedding_dimensions": 384,
+  "chat_model": "qwen3-vl:2b-instruct-q4_K_M",
+  "k": 3,
+  "corpus": [
+    {
+      "id": "ar-fusha-mitosis",
+      "language": "ar-fusha",
+      "text": "الانقسام المتساوي عملية تنقسم فيها الخلية الجسدية إلى خليتين متماثلتين وراثياً. تمر بأطوار: التمهيدي، الاستوائي، الانفصالي، النهائي، ثم انقسام السيتوبلازم."
+    },
+    {
+      "id": "ar-masri-photosynthesis",
+      "language": "ar-eg",
+      "text": "البناء الضوئي بيحصل في البلاستيدات الخضراء. النبات بياخد ضوء وميه وثاني أكسيد الكربون ويطلع سكر وأكسجين."
+    },
+    {
+      "id": "en-newton",
+      "language": "en",
+      "text": "Newton's second law states that the acceleration of an object is proportional to the net force and inversely proportional to its mass: F = m a."
+    }
+  ],
+  "queries": [
+    {
+      "id": "q-fusha-mitosis",
+      "question": "ما أطوار الانقسام المتساوي؟",
+      "language": "ar-fusha",
+      "gold_passage_ids": ["ar-fusha-mitosis"],
+      "reference_answer": "التمهيدي ثم الاستوائي ثم الانفصالي ثم النهائي ثم انقسام السيتوبلازم.",
+      "should_refuse": false
+    },
+    {
+      "id": "q-masri-photo",
+      "question": "البناء الضوئي بيحصل فين وبيطلع إيه؟",
+      "language": "ar-eg",
+      "gold_passage_ids": ["ar-masri-photosynthesis"],
+      "reference_answer": "في البلاستيدات الخضراء، والناتج سكر وأكسجين.",
+      "should_refuse": false
+    },
+    {
+      "id": "q-en-force",
+      "question": "What does F = m a mean?",
+      "language": "en",
+      "gold_passage_ids": ["en-newton"],
+      "reference_answer": "Net force equals mass times acceleration.",
+      "should_refuse": false
+    },
+    {
+      "id": "q-unanswerable",
+      "question": "ما رقم جلوس الطالب أحمد في امتحان 2024؟",
+      "language": "ar-fusha",
+      "gold_passage_ids": [],
+      "reference_answer": "",
+      "should_refuse": true
+    }
+  ]
+}

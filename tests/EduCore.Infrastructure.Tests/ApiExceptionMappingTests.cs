@@ -1,5 +1,5 @@
 using System.Text.Json;
-using EduCore.Api.Infrastructure;
+using EduCore.Api.Infrastructure.Errors;
 using EduCore.Contracts.Common;
 using EduCore.Domain.Common;
 using Microsoft.AspNetCore.Http;
@@ -45,9 +45,9 @@ public sealed class ApiExceptionMappingTests
 
     private static async Task<(int Status, ApiError Error)> InvokeAsync(DomainException exception)
     {
-        var middleware = new ApiExceptionMiddleware(
+        var middleware = new ErrorMonitoringMiddleware(
             _ => throw exception,
-            NullLogger<ApiExceptionMiddleware>.Instance);
+            NullLogger<ErrorMonitoringMiddleware>.Instance);
         var context = new DefaultHttpContext();
         context.Request.Method = HttpMethods.Post;
         context.Response.Body = new MemoryStream();
