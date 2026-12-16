@@ -11,7 +11,18 @@ for arg in "$@"; do
   fi
 done
 
-echo "==> [1/4] Starting PostgreSQL & S3 storage..."
+echo "==> [1/4] Checking for conflicting containers from other folders (volumes are preserved)..."
+for cname in educore-postgres educore-s3mock educore-api educore-worker educore-web; do
+  if docker container inspect "$cname" >/dev/null 2>&1; then
+    owner_dir="$(docker inspect -f '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' "$cname" 2>/dev/null || true)"
+    if [[ "$owner_dir" != "$ROOT_DIR" ]]; then
+      echo "    Removing container '$cname' from another compose folder ($owner_dir)..."
+      docker rm -f "$cname" >/dev/null
+    fi
+  fi
+done
+
+echo "==> Starting PostgreSQL & S3 storage..."
 docker compose up -d postgres s3mock createbucket
 
 echo "==> Waiting for educore-postgres healthcheck..."
@@ -62,7 +73,7 @@ if [[ -d "$AI_DIR" ]]; then
       echo "==> Creating Python virtualenv in educore-ai-service/.venv..."
       python3 -m venv "$AI_DIR/.venv"
       "$AI_DIR/.venv/bin/pip" install --upgrade pip >/dev/null
-      "$AI_DIR/.venv/bin/pip" install -r "$AI_DIR/requirements.txt"
+      "$AI_DIR/.venv/bin/pip" install -e "$AI_DIR"
     fi
   fi
 

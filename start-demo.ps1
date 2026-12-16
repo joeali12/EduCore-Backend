@@ -6,7 +6,19 @@ $ErrorActionPreference = "Stop"
 $RootDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $RootDir
 
-Write-Host "==> [1/4] Starting PostgreSQL & S3 storage..."
+Write-Host "==> [1/4] Checking for conflicting containers from other folders (volumes are preserved)..."
+foreach ($cname in @("educore-postgres", "educore-s3mock", "educore-api", "educore-worker", "educore-web")) {
+  docker container inspect $cname *> $null
+  if ($LASTEXITCODE -eq 0) {
+    $ownerDir = (docker inspect -f '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' $cname 2>$null).Trim()
+    if ($ownerDir -and $ownerDir -ne $RootDir) {
+      Write-Host "    Removing container '$cname' from another compose folder ($ownerDir)..."
+      docker rm -f $cname | Out-Null
+    }
+  }
+}
+
+Write-Host "==> Starting PostgreSQL & S3 storage..."
 docker compose up -d postgres s3mock createbucket
 
 Write-Host "==> Waiting for educore-postgres healthcheck..."
@@ -58,7 +70,7 @@ if (-not (Test-Path $venvPy)) {
     Write-Host "==> Creating Python virtualenv in educore-ai-service\.venv..."
     python -m venv (Join-Path $aiDir ".venv")
     & $venvPy -m pip install --upgrade pip | Out-Null
-    & $venvPy -m pip install -r (Join-Path $aiDir "requirements.txt")
+    & $venvPy -m pip install -e $aiDir
   }
 }
 
