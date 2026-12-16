@@ -58,6 +58,16 @@ docker compose up --build -d api worker web
 
 echo "==> [4/4] Setting up Volt IQ local AI engine (educore-ai-service on :8000)..."
 if command -v ollama >/dev/null 2>&1; then
+  if ! curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
+    echo "==> Starting Ollama server..."
+    nohup ollama serve > /tmp/educore-ollama.log 2>&1 &
+    for i in $(seq 1 20); do
+      if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
+        break
+      fi
+      sleep 1
+    done
+  fi
   if ! ollama list 2>/dev/null | grep -q "gemma3:4b"; then
     echo "==> Pulling gemma3:4b model for Volt IQ..."
     ollama pull gemma3:4b

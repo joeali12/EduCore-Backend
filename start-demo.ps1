@@ -54,6 +54,13 @@ docker compose up --build -d api worker web
 
 Write-Host "==> [4/4] Checking Volt IQ local AI engine..."
 if (Get-Command ollama -ErrorAction SilentlyContinue) {
+  try {
+    Invoke-RestMethod -Uri "http://127.0.0.1:11434/api/tags" -TimeoutSec 2 *> $null
+  } catch {
+    Write-Host "==> Starting Ollama service..."
+    Start-Process -FilePath "ollama" -ArgumentList "serve" -WindowStyle Hidden
+    Start-Sleep -Seconds 3
+  }
   $models = ollama list 2>$null
   if ($models -notmatch "gemma3:4b") {
     Write-Host "==> Pulling gemma3:4b model for Volt IQ..."
